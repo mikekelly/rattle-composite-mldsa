@@ -83,8 +83,12 @@ For the ECDSA-P384 algorithms (the sizes are ML-DSA-65's, then ML-DSA-87's):
 - The private key is mldsaSeed ‖ tradSK, 32 + 64 octets (§4.2): tradSK is RFC 5915's
   ECPrivateKey of the ECDSA private key d, in DER, with secp384r1's OID and without the public
   key: `30 3E 02 01 01 04 30 ‖ d ‖ A0 07 06 05 2B 81 04 00 22`. `private_key` writes it from the
-  seed and d; reading it accepts exactly these octets, for any d, and refuses every other
-  encoding.
+  seed and any 48 octets d: whether d is in [1, n − 1] is checked when the key is used.
+  Reading it accepts exactly these octets, for any d, and refuses every other encoding. That
+  is the canonical composite form that RFC 10073 §4 specifies, and deliberately nothing else:
+  RFC 10073 §10.6 encourages lenient parsing of the traditional key, and RFC 5915 has the
+  publicKey field and BER encodings, but this library accepts neither, so an ECPrivateKey from
+  another tool may have to be converted first (docs/DESIGN.md).
 - `public_key` gives mldsaPK ‖ tradPK, 1952 or 2592 + 97 octets, tradPK the uncompressed point
   04 ‖ x ‖ y, and false, with zeros, if tradSK is not an ECPrivateKey or its d is not in
   [1, n − 1].
@@ -94,9 +98,11 @@ For the ECDSA-P384 algorithms (the sizes are ML-DSA-65's, then ML-DSA-87's):
   after it. ML-DSA signs as above, with the algorithm's Label. The outcomes are as above, with
   `TraditionalFailed` if tradSK is refused or ECDSA fails (four candidates for k, rejected with
   a probability that rattle-p384's README bounds), each with the buffer zero and the length 0.
-- `verify` takes a signature of any length: false if it is shorter than ML-DSA's signature, or
-  if the rest is not the DER encoding of a valid ECDSA signature (BER's other forms are
-  rejected); true exactly when the context is at most 255 octets and both components verify.
+- `verify` takes a signature of any length: false, before M' is built, if its length is outside
+  [3317, 3413] or [4635, 4731] (ML-DSA's signature and 8 to 104 octets of DER); false if the
+  rest is not the DER encoding of a valid ECDSA signature (rattle-p384 decodes strictly: BER's
+  other forms, and anything else, are rejected); true exactly when the context is at most 255
+  octets and both components verify.
   ECDSA's signature (r, n − s) is as valid as (r, s) (see the security notes).
 
 ### Deployment notes
@@ -112,7 +118,9 @@ For the ECDSA-P384 algorithms (the sizes are ML-DSA-65's, then ML-DSA-87's):
   - RFC 8032 §5.2.5: the Ed448 private key is 57 octets of cryptographically secure random
     data.
   - The ECDSA private key d: drawn uniformly from [1, n − 1] by an approved generator, as
-    rattle-p384's README asks (FIPS 186-5's key-pair generation).
+    rattle-p384's README asks (FIPS 186-5's key-pair generation), and fresh for each new
+    composite key pair, including when moving between the two ECDSA algorithms: the same d
+    under id-MLDSA65-ECDSA-P384-SHA512 and id-MLDSA87-ECDSA-P384-SHA512 is key reuse.
   - RFC 10073 §10.2, guidance for FIPS certification that it says is not authoritative: there,
     the seed must be the direct output of a FIPS-approved DRBG.
 
@@ -146,18 +154,18 @@ These are the RFC's, in brief; read §9 itself before relying on a composite sig
   classical adversaries: anyone can turn ECDSA's (r, s) into (r, n − s), which verifies too, so
   mldsaSig ‖ DER(r, n − s) is a second valid composite signature of the same message (§9.2.2
   names this case; `verify` accepts it, as FIPS 186-5's verification does, and the tests check
-  that). With hedged ML-DSA, two signatures of one message also have different ML-DSA halves.
-  Do not use a signature's bytes as an identifier.
+  that). With hedged ML-DSA and fresh, independent randomness, two signatures of one message
+  will normally have different ML-DSA halves too. Do not use a signature's bytes as an
+  identifier.
 - **Non-separability (§9.2.3, §9.4).** Split into its components, a composite signature leaves
-  an Ed448 signature that verifies on its own, over M', whose Prefix is the only evidence that
-  it came from a composite; the ML-DSA half does not verify without the Label as its context.
-  The same goes for the ECDSA half, an ECDSA-with-SHA-384 signature of M'. So the combiner
-  gives weak non-separability, and a limited strong form for ML-DSA. Within
+  a traditional signature (Ed448, or ECDSA with SHA-384) that verifies independently over M',
+  which retains the composite Prefix and the algorithm-specific Label. The ML-DSA signature
+  additionally requires the Label as its ML-DSA context. So the combiner gives weak
+  non-separability, and a limited strong form for ML-DSA. Within
   X.509 the signed-over algorithm identifier adds to that, but this library signs and verifies
   raw byte strings and does no X.509 processing, so what its signatures give beyond that depends
   on the protocol around them. §9.4 suggests a guard in a standalone Ed448 or ECDSA verifier
-  that refuses
-  messages beginning with the Prefix; such a verifier cannot then verify an ordinary message
+  that refuses messages beginning with the Prefix; such a verifier cannot then verify an ordinary message
   that begins with it.
 - **Key reuse and revocation (§9.3).** Never use a component key outside its composite: reuse
   opens stripping and cross-protocol attacks. A CA checking a composite key for revocation
@@ -183,7 +191,9 @@ every fair run of the executable corresponds to a fair run of the MIR, unless th
 killed, and the program may still abort for lack of a resource such as stack. That executable
 is the one that the tests run.
 
-Each algorithm's three entry points each make one call into ML-DSA, on inputs that contracted
+Each of an algorithm's three entry points that invoke ML-DSA (`public_key`, `sign` and
+`verify`; the ECDSA algorithms also export `private_key`, which does not) makes one call into
+it, on inputs that contracted
 helpers compute (M', and the seed, verification key or signature cut from the caller's bytes),
 and passes what it gave to a private function that does the rest, whose contract is exact in
 terms of ML-DSA's outputs, as parameters; the public contracts bind those outputs by an
@@ -204,7 +214,7 @@ the contracts.
 | `public_key`, `sign` and `verify`: the same, for some ML-DSA outputs of the right lengths (an existential), with `ContextTooLong` and 4741 zeros, or false, for a context longer than 255 octets. They do not say that the existential values are ML-DSA's, nor that a valid signature verifies | **Proved**; the `twin` clauses given `EdwardsLaws` | the same |
 | ECDSA's private key: `ecdsa_p384::encode(d)` is `specs.ec_private_key d`, `30 3E 02 01 01 04 30 ‖ d ‖ A0 07 06 05 2B 81 04 00 22`, and reading it back gives d (`ec_private_key_d (ec_private_key d) ≡ some d`); `ecdsa_p384::scalar(k)` is `specs.ec_private_key_d k`: d, the 48 octets after the first 7, exactly when the 16 others are those, else none | **Proved** | `composite_mldsa/src/ecdsa_p384.rt`, `composite_mldsa/specs/Lib.antt` |
 | So `scalar` accepts only `encode`'s outputs: a 64-octet k with those 16 octets is `ec_private_key (take 48 (drop 7 k))` | **Read** from the definition, and tested (each of the 16 octets changed), not proved | the same |
-| The ECDSA algorithms' `assemble_*` functions and entry points: the public key is vk ‖ ECDSA's public key of d, or false and zeros if tradSK is refused; the outcome, buffer and length are `specs.signed_der n ok mldsaSig (the DER of ECDSA's signature of M' with SHA-384, none if tradSK is refused or ECDSA fails)`: mldsaSig ‖ DER ‖ zeros and its length on `Signed`, else zeros and 0; the verdict is false for a signature shorter than ML-DSA's, else ML-DSA's and the strict DER verification of the rest; all with ML-DSA's outputs existential in the entry points, as for Ed448 | **Proved**, with rattle-p384's specification of its code; the `twin` clauses, with its twin, given `RcbLaws` | `composite_mldsa/src/mldsa65_ecdsa_p384.rt`, `mldsa87_ecdsa_p384.rt`, `ecdsa_p384.rt` |
+| The ECDSA algorithms' `assemble_*` functions and entry points: the public key is vk ‖ ECDSA's public key of d, or false and zeros if tradSK is refused; the outcome, buffer and length are `specs.signed_der n ok mldsaSig (the DER of ECDSA's signature of M' with SHA-384, none if tradSK is refused or ECDSA fails)`: mldsaSig ‖ DER ‖ zeros and its length on `Signed`, else zeros and 0; the verdict is false for a signature whose length is outside [3317, 3413] or [4635, 4731], else ML-DSA's and the strict DER verification of the rest; all with ML-DSA's outputs existential in the entry points, as for Ed448 | **Proved**, with rattle-p384's specification of its code; the `twin` clauses, with its twin, given `RcbLaws` | `composite_mldsa/src/mldsa65_ecdsa_p384.rt`, `mldsa87_ecdsa_p384.rt`, `ecdsa_p384.rt` |
 | `EdwardsLaws` and `RcbLaws`, on which every `twin` clause rests; `GroupLaws`, and p and n prime, on which reading rattle-p384's twin as the standards rests | **Not proved** (see rattle-ed448's and rattle-p384's READMEs) | rattle-ed448, rattle-p384 |
 | All of `composite_mldsa` is `#[total]` but the algorithms' `public_key`, `sign` and `verify`, which are `#[partial]` and `#[never_panics]` as rattle-mldsa's are: no panic, every index in bounds, no overflow | **Proved** | `composite_mldsa/` |
 | The test driver, linked with the libraries, is a whole program whose MIR has no undefined behavior for any input and never panics (`#![never_panics]`), and whose executable refines that MIR | **Proved**: the driver's verdict | `cli/` |
@@ -224,8 +234,9 @@ All run on the verified driver, and all pass.
   another message; and the driver's signatures with each context, with rnd zero and random,
   verify with their own context only and have the vector's Ed448 half, byte for byte. Their
   ML-DSA halves cannot be compared with the vector's, since Appendix E does not give the rnd
-  that made it. For each ECDSA algorithm (18): the same, but that the vectors' ECDSA halves are
-  randomized and so only verified; also, `privatekey` of the vector's seed and d is its sk, and
+  that made it. For each ECDSA algorithm (18): the same, but that Appendix E does not say how
+  its ECDSA k was made, so the vectors' ECDSA halves cannot be reproduced byte for byte and are
+  only verified; also, `privatekey` of the vector's seed and d is its sk, and
   the driver's ECDSA halves, from RFC 6979, are the same for both values of rnd. The reader
   checks that the file has the 21 cases, the message and the context that the appendix
   describes, one case for each algorithm, and their lengths.
@@ -251,8 +262,10 @@ All run on the verified driver, and all pass.
     half; the driver verifies a composite with OpenSSL's randomized ECDSA, and the composite
     with (r, n − s); and it rejects 21: each half corrupted or from another message's composite,
     another message or context, one octet more or less, ML-DSA's signature alone or one octet
-    shorter, the key one octet short, the halves in the other order, the DER in BER's other
-    forms (a long-form length, a leading zero in r, another tag for the SEQUENCE or for r), and
+    shorter, the key one octet short, the halves in the other order, the DER changed four ways
+    (one BER encoding that is not DER, a long-form length for the SEQUENCE; one INTEGER that is
+    invalid in BER too, r with a redundant leading zero; and two wrong tags, 31 (SET) for the
+    SEQUENCE and 03 (BIT STRING) for r), and
     composites with a wrong Label or prefix, the length octet left out, PH = SHA-384, ML-DSA
     without the Label, or ECDSA with SHA-512; and the 256-octet context as above. Then the
     boundary contexts as above (32), and 38 checks on private keys: each of the 16 octets
@@ -260,10 +273,10 @@ All run on the verified driver, and all pass.
     by `sign` (`traditional-failed`), and d = n − 1 gives OpenSSL's public key and signature.
 - `tests/protocol.py`: for the three algorithms, 249 distinct malformed requests (an empty field
   among them: no bytes are `-`) each stop the driver with exit status 2 after it has answered
-  the request before; a line that is not UTF-8 stops it with status 1; 35 well-formed edge
-  cases pass (keys of other lengths, and signatures that cannot be the algorithm's, answered
-  `invalid`, `-` for no bytes, ECDSA's `privatekey`, upper-case hex, empty lines, a missing
-  final newline).
+  the request before; a line that is not UTF-8 stops it with status 1; 39 well-formed edge
+  cases pass (keys of other lengths, and signatures that cannot be the algorithm's, among them
+  ECDSA signatures one octet outside the possible lengths, answered `invalid`; `-` for no
+  bytes; ECDSA's `privatekey`; upper-case hex; empty lines; a missing final newline).
 
 Each suite fails unless it ran the number of checks that it should, and the OpenSSL test
 refuses a number of rounds below 1.
@@ -289,7 +302,7 @@ count check fails too.
 | 10. The ECPrivateKey's last octet not checked | **Fails**: `ecdsa_p384::scalar`'s contract | all pass | 4 fail (that octet changed, for both algorithms) |
 | 11. ECDSA given M' without its Prefix | **Fails**: `ecdsa_p384::sign`'s contract and its `twin` clause, and `split_at`'s `requires` | 8 fail | 55 fail; 482 run |
 | 12. ML-DSA-65's composite always 104 octets after ML-DSA's signature, whatever the DER's length | **Fails**: `assemble_signature`'s contract, and its `twin` clause | 2 fail | 26 fail; 842 run |
-| 13. ML-DSA-65's `verify` without its check that the signature has at least 3309 octets | **Fails**: `mldsa_signature`'s `requires` | all pass | all pass: this build still answers `invalid` for a short signature, so only the proof sees the bug |
+| 13. ML-DSA-65's `verify` without its check that the signature's length is in [3317, 3413] | **Fails**: `mldsa_signature`'s `requires`, and `verify`'s contract and its `twin` clause | all pass | all pass: the verdicts do not change, since rattle-p384's strict decoder refuses those lengths too; only the proof sees that M' is built first |
 
 ## Layout
 
@@ -338,7 +351,7 @@ sha256sum ../rattle/rattle/build/rattle     # f33002fbf311d44a0c1d4df229dbcbed5b
 Then, with [Bazelisk](https://github.com/bazelbuild/bazelisk) as `bazel`:
 
 ```sh
-bazel build //composite_mldsa //cli:compositecli   # exit 0: the proofs check, and the driver has its verdict
+bazel build //...   # exit 0: the proofs check, and the driver has its verdict
 curl -sSLo /tmp/testvectors.json https://raw.githubusercontent.com/lamps-wg/draft-composite-sigs/f0627ab34acfe1aee0abce4bee91ed2b577eab76/src/testvectors.json
 python3 -I tests/vectors.py bazel-bin/cli/compositecli /tmp/testvectors.json
 python3 -I tests/openssl.py bazel-bin/cli/compositecli 10 1   # rounds, seed; needs OpenSSL 3.5 or later
@@ -347,8 +360,8 @@ python3 -I tests/protocol.py bazel-bin/cli/compositecli
 
 From a clean output tree, that build took 3 min 42 s on 8 cores of this machine, most of it
 checking the proofs of Rattle's standard library and of the components. Checking this crate's
-own theorem takes about 87 s, and the driver's theorem and verdict about 15 s more. The driver
-it builds has SHA-256 `7c9409c72c4f95b794149b4e613612f66a6bf45c43f5527f0377471b418e9851` for
+own theorem takes about 84 s, and the driver's theorem and verdict about 18 s more. The driver
+it builds has SHA-256 `3d7ca04ad64ba931cfe36dd7fdb09bdda82345517f6d71565b2e714cffeaa8cb` for
 us, from a clean build of this Git-pinned configuration. The three test scripts take about 3 s
 together, with 10 rounds. Settings for one machine, such as `--jobs`, go in an untracked `user.bazelrc`.
 
@@ -369,7 +382,7 @@ To believe the proved claims, read:
   specification of its code (`public_key_rcb`, `sign_rcb`, `verify_der_rcb`); for the `twin`
   clauses, its P-384 and ECDSA twin (`public_key`, `sign`, `verify_der`, `der_of_raw`) and the
   statement of `RcbLaws`;
-- the bodies of each algorithm's three entry points, a few lines that give ML-DSA its inputs
+- the bodies of each algorithm's three entry points that invoke ML-DSA, a few lines that give it its inputs
   and pass its outputs on.
 
 Nothing in `proofs/` needs reading, since AnTT checks it. Beyond that, the claims rest on

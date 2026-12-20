@@ -29,7 +29,7 @@ specification of FIPS 180-4.
 
 ## The shape of the code
 
-Each of the three entry points makes its one call into ML-DSA-87, on inputs that contracted
+Each of the three entry points that invoke ML-DSA makes its one call into ML-DSA-87, on inputs that contracted
 helpers compute, and passes what it gave to a private function that does the rest:
 
 ```
@@ -224,8 +224,9 @@ ecdsa-with-SHA384: ECDSA hashes M' with SHA-384 itself, inside rattle-p384.
 **§4.1: the public key** is mldsaPK ‖ tradPK, tradPK the uncompressed X9.62 point
 04 ‖ x ‖ y, 97 octets: 1952 + 97 = 2049 and 2592 + 97 = 2689 octets (Appendix A).
 
-**§4.2: the private key** is mldsaSeed ‖ tradSK, tradSK RFC 5915's ECPrivateKey in DER with
-the namedCurve parameter and without the publicKey field. For P-384 that is one octet string of
+**§4 and §4.2: the private key** is mldsaSeed ‖ tradSK. §4 says that tradSK is RFC 5915's
+ECPrivateKey with the namedCurve parameter (the curve's OID) and without the publicKey field,
+and that ASN.1 objects are DER on serialization. For P-384 that is one octet string of
 64: SEQUENCE (30 3E) of the version, INTEGER 1 (02 01 01), the private key as an OCTET STRING
 of 48 octets (04 30, then d, which RFC 5915 fixes at the order's length), and [0] (A0 07)
 holding secp384r1's OID, 1.3.132.0.34 (06 05 2B 81 04 00 22). So the private key is 96 octets,
@@ -241,8 +242,19 @@ of the 16 octets changed is refused), but do not prove it as a theorem. Every ot
 is refused, among them an ECPrivateKey with the publicKey field, without the parameters, or
 with long-form lengths, which cannot have 64 octets, or which the driver cannot pass. A d of 0
 or not below n is refused by rattle-p384. A refused tradSK makes `public_key` false with a
-zero public key, and `sign` `TraditionalFailed`: the RFC (§4.2's note) leaves its handling to
-the component, and we treat a key that cannot be read like one that ECDSA refuses.
+zero public key, and `sign` `TraditionalFailed`: §4's introduction assumes that the components
+catch malformed material, and we treat a key that cannot be read like one that ECDSA refuses.
+
+That policy is deliberately narrower than both RFCs allow a receiver. RFC 10073 §10.6
+encourages implementations to be lenient when parsing the traditional component's key
+material, and RFC 5915 says that conforming implementations always include the parameters
+(§3), should include the publicKey field (§3), and should be prepared to receive BER as well
+as DER (§4). RFC 10073's own requirements for the composite format (§4: the curve's OID
+present, no publicKey, DER) settle the publicKey question for the composite, and we accept
+only that canonical interchange form, the one that Appendix A's sizes and Appendix E's vectors
+have. An ECPrivateKey from another tool, which commonly carries the publicKey field or comes in
+another form, has to be converted first: to these 64 octets, or to d for `private_key`. In
+exchange, a private key has one encoding here, and reading it is a check of 16 octets.
 
 **§3.2: Sign.** ECDSA signs M' by FIPS 186-5 §6.4.1 with SHA-384 and RFC 6979's deterministic k
 (HMAC-SHA-384), as rattle-p384 does (its README and SPEC-REVIEW list where it departs from
@@ -256,11 +268,14 @@ to the start of a buffer of that maximum, the rest zero, and the length to `sign
 failure leaves the buffer zero and the length 0. rattle-p384's `sign` fails, after four
 candidates for k, with a probability that its README bounds; that is `TraditionalFailed`.
 
-**§3.3: Verify** takes the signature as a slice of any length. Shorter than ML-DSA's signature,
-it does not split into the components and is invalid (step 2; `specs.verify_outcome_der`).
-Otherwise its first 3309 or 4627 octets are ML-DSA's and the rest is ECDSA's, which
-rattle-p384's `verify_der` decodes strictly: only the DER encoding of r and s, so BER's other
-forms, trailing octets, or more than 104 octets, are invalid. It validates the public key (on
+**§3.3: Verify** takes the signature as a slice of any length. Step 2 rejects a signature that
+cannot split into the components before M' is computed: so a length outside [3317, 3413] or
+[4635, 4731], ML-DSA's 3309 or 4627 octets and the 8 to 104 of a DER signature, is invalid at
+once (`specs.verify_outcome_der` has both bounds). Otherwise its first 3309 or 4627 octets are
+ML-DSA's and the rest is ECDSA's, which rattle-p384's `verify_der` decodes strictly: only the DER
+encoding of r and s is accepted, so BER's other encodings, malformed INTEGERs, other tags and
+trailing octets are invalid. Within the length bounds, those checks come after M' and ML-DSA's
+verification, inside the component, as §4's introduction assumes. It validates the public key (on
 the curve, coordinates below p) before verifying. Like FIPS 186-5, it accepts (r, n − s) as
 well as (r, s): ECDSA's malleability, which RFC 10073 §9.2.2 notes passes through to the
 composite, and which the tests check.
@@ -275,13 +290,15 @@ for Ed448.
 
 **Tests.** Appendix E's two ECDSA-P384 vectors: pk from sk, `privatekey` gives sk back, s and
 sWithContext verify with their own contexts only and not over another message, and the
-driver's own signatures verify; the vectors' ECDSA halves are randomized, so only verified,
-while the driver's are the same for any rnd. OpenSSL 3.5.5's components, byte for byte:
+driver's own signatures verify; Appendix E does not say how its ECDSA k was made, so the
+vectors' ECDSA halves cannot be reproduced byte for byte and are only verified, while the
+driver's are the same for any rnd. OpenSSL 3.5.5's components, byte for byte:
 ML-DSA-65 or ML-DSA-87 as for Ed448, and ECDSA with SHA-384 and `nonce-type:1` (RFC 6979)
 from the ECPrivateKey; OpenSSL verifies each half, and the driver verifies a composite with
 OpenSSL's randomized ECDSA. Rejected: each half corrupted or from another message, another
 message or context, one octet more or less, ML-DSA's signature alone or shorter, the halves
-swapped, BER forms (a long-form length, a leading zero in r, other tags), and composites with
+swapped, the DER changed four ways (a long-form length, valid BER but not DER; a redundant
+leading zero in r, invalid in BER too; tags 31 and 03, the wrong types), and composites with
 a wrong Label or prefix, the length octet left out, PH = SHA-384, ML-DSA without the Label, or
 ECDSA with SHA-512; the boundary contexts; and refused private keys (each of the 16 fixed
 octets changed, d = 0, d = n), with d = n − 1 accepted.
