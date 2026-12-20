@@ -1,0 +1,12 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.composite_mldsa.crate.given use combiner-append-given
+from RattleGenerated.Prelude use length, take, ◌++◌, ◌-◌, ◌≡◌, ◌≤◌
+
+-- out is what it was, followed by the first i octets of bytes.
+abbrev pub combiner-append {𝓁} : combiner-append-given {𝓁, _}
+combiner-append = record {
+  loop-i = λ now. (now.i ≤ length now.bytes.now) × (now.out.old ≡ now.args.out.old ++ take now.i now.bytes.now);
+  loop-i-measure = λ now. length now.bytes - now.i;
+}

@@ -1,0 +1,277 @@
+//! A test driver for `composite_mldsa`, as a proved program: its verdict covers this file and
+//! every function that it calls in `composite_mldsa`, and through it in `mldsa`, `ed448`,
+//! `sha3` and `keccak`, down to the executable. It is `#![never_panics]`: no input makes it
+//! panic. That it answers a malformed line with exit status 2, and everything it prints, are
+//! not proved: the tests check them.
+//!
+//! Each line of input is one request, and gets one line of output. ALG names the algorithm;
+//! for now only `mldsa87-ed448` (id-MLDSA87-Ed448-SHAKE256).
+//! - `public ALG SK`: SK is the private key, mldsaSeed ‖ edSK (89 bytes). Prints the public key
+//!   (2649 bytes), from `mldsa87_ed448::public_key`.
+//! - `sign ALG SK RND MSG CTX`: RND is ML-DSA's signing randomness (32 bytes), MSG the message
+//!   and CTX the application context (any number of bytes). Prints the signature (4741 bytes),
+//!   or the outcome `context-too-long`, `mldsa-failed` or `traditional-failed`, from
+//!   `mldsa87_ed448::sign`.
+//! - `verify ALG PK MSG CTX SIG`: prints `valid` or `invalid`, from `mldsa87_ed448::verify`. A
+//!   PK or SIG of another length than 2649 or 4741 bytes is answered `invalid` without a call,
+//!   as RFC 10073 §3.3 step 2 has it for a key or signature that does not deserialize.
+//!
+//! Byte strings are in hex, read in either case and printed in lower case; MSG, CTX, PK and
+//! SIG may be `-` for no bytes. Fields are split by single spaces. Empty lines are skipped. At a malformed
+//! line (an unknown request or algorithm, a wrong number of fields, bad hex, or an SK or RND of
+//! the wrong length) it stops, with exit status 2. An input or output error gives status 1.
+
+#![targets("x86_64-linux")]
+#![never_panics]
+
+use composite_mldsa::mldsa87_ed448;
+use composite_mldsa::SignOutcome;
+
+/// Reading and writing the protocol's text. None of it makes a system call.
+mod text {
+    /// The value of a hex digit.
+    pub fn hex_value(c: u8) -> Option<u8>
+        ensures { elim result [ Some v ↦ v < 16 | None ↦ ⊤ ] }
+    {
+        if c >= b'0' && c <= b'9' {
+            Some(c - b'0')
+        } else if c >= b'a' && c <= b'f' {
+            Some(c - b'a' + 10)
+        } else if c >= b'A' && c <= b'F' {
+            Some(c - b'A' + 10)
+        } else {
+            None
+        }
+    }
+
+    /// Bytes from hex digits, two to a byte.
+    pub fn unhex(text: &[u8]) -> Option<Vec<u8>> {
+        if text.len() % 2 != 0 {
+            return None;
+        }
+        let mut out = Vec::new();
+        let mut i: usize = 0;
+        while i < text.len() {
+            let high = match hex_value(text[i]) {
+                Some(v) => v,
+                None => return None,
+            };
+            let low = match hex_value(text[i + 1]) {
+                Some(v) => v,
+                None => return None,
+            };
+            out.push(high * 16 + low);
+            i += 2;
+        }
+        Some(out)
+    }
+
+    /// Bytes from hex digits, or none from "-".
+    pub fn unhex_or_empty(text: &[u8]) -> Option<Vec<u8>> {
+        if same(text, b"-") {
+            return Some(Vec::new());
+        }
+        unhex(text)
+    }
+
+    /// Exactly `N` bytes, from 2N hex digits.
+    pub fn unhex_array<const N: usize>(text: &[u8]) -> Option<[u8; N]> {
+        let bytes = unhex(text)?;
+        if bytes.len() != N {
+            return None;
+        }
+        let mut out = [0u8; N];
+        out.copy_from_slice(bytes.as_slice());
+        Some(out)
+    }
+
+    fn digit(n: u8) -> u8
+        requires { n < 16 }
+    {
+        if n < 10 {
+            b'0' + n
+        } else {
+            b'a' + (n - 10)
+        }
+    }
+
+    /// Appends the bytes in hex.
+    pub fn push_hex(out: &mut Vec<u8>, bytes: &[u8]) {
+        for &b in bytes {
+            out.push(digit(b / 16));
+            out.push(digit(b % 16));
+        }
+    }
+
+    /// The bytes in hex, and a newline.
+    pub fn hex_line(bytes: &[u8]) -> Vec<u8> {
+        let mut out = Vec::new();
+        push_hex(&mut out, bytes);
+        out.push(b'\n');
+        out
+    }
+
+    /// The two byte strings in hex, a space between them, and a newline.
+    pub fn hex_pair(first: &[u8], second: &[u8]) -> Vec<u8> {
+        let mut out = Vec::new();
+        push_hex(&mut out, first);
+        out.push(b' ');
+        push_hex(&mut out, second);
+        out.push(b'\n');
+        out
+    }
+
+    /// The two words, a space between them, and a newline.
+    pub fn word_pair(first: &[u8], second: &[u8]) -> Vec<u8> {
+        let mut out = Vec::new();
+        out.extend_from_slice(first);
+        out.push(b' ');
+        out.extend_from_slice(second);
+        out.push(b'\n');
+        out
+    }
+
+    /// The pieces of `text` between each `sep`: one more than there are separators.
+    pub fn split(text: &[u8], sep: u8) -> Vec<Vec<u8>> {
+        let mut parts = Vec::new();
+        let mut part = Vec::new();
+        for &c in text {
+            if c == sep {
+                parts.push(part);
+                part = Vec::new();
+            } else {
+                part.push(c);
+            }
+        }
+        parts.push(part);
+        parts
+    }
+
+    pub fn same(a: &[u8], b: &[u8]) -> bool {
+        a == b
+    }
+}
+
+/// The line for a signing that failed: its outcome.
+fn sign_failure(outcome: SignOutcome) -> Vec<u8> {
+    let name: &[u8] = match outcome {
+        SignOutcome::Signed => b"signed",
+        SignOutcome::ContextTooLong => b"context-too-long",
+        SignOutcome::MldsaFailed => b"mldsa-failed",
+        SignOutcome::TraditionalFailed => b"traditional-failed",
+    };
+    let mut out = Vec::new();
+    out.extend_from_slice(name);
+    out.push(b'\n');
+    out
+}
+
+/// The line for a verdict.
+fn verdict(valid: bool) -> Vec<u8> {
+    let mut out = Vec::new();
+    if valid {
+        out.extend_from_slice(b"valid\n");
+    } else {
+        out.extend_from_slice(b"invalid\n");
+    }
+    out
+}
+
+/// `public mldsa87-ed448 SK`
+fn public(sk: &[u8]) -> Option<Vec<u8>> {
+    let sk = text::unhex_array::<89>(sk)?;
+    let mut pk = [0u8; 2649];
+    mldsa87_ed448::public_key(&sk, &mut pk);
+    Some(text::hex_line(&pk))
+}
+
+/// `sign mldsa87-ed448 SK RND MSG CTX`
+fn sign(sk: &[u8], rnd: &[u8], msg: &[u8], ctx: &[u8]) -> Option<Vec<u8>> {
+    let sk = text::unhex_array::<89>(sk)?;
+    let rnd = text::unhex_array::<32>(rnd)?;
+    let msg = text::unhex_or_empty(msg)?;
+    let ctx = text::unhex_or_empty(ctx)?;
+    let mut sig = [0u8; 4741];
+    match mldsa87_ed448::sign(&sk, msg.as_slice(), ctx.as_slice(), rnd, &mut sig) {
+        SignOutcome::Signed => Some(text::hex_line(&sig)),
+        outcome => Some(sign_failure(outcome)),
+    }
+}
+
+/// `verify mldsa87-ed448 PK MSG CTX SIG`
+fn verify(pk: &[u8], msg: &[u8], ctx: &[u8], sig: &[u8]) -> Option<Vec<u8>> {
+    let pk = text::unhex_or_empty(pk)?;
+    let msg = text::unhex_or_empty(msg)?;
+    let ctx = text::unhex_or_empty(ctx)?;
+    let sig = text::unhex_or_empty(sig)?;
+    if pk.len() != 2649 || sig.len() != 4741 {
+        return Some(verdict(false));
+    }
+    let mut pk_array = [0u8; 2649];
+    pk_array.copy_from_slice(pk.as_slice());
+    let mut sig_array = [0u8; 4741];
+    sig_array.copy_from_slice(sig.as_slice());
+    Some(verdict(mldsa87_ed448::verify(&pk_array, msg.as_slice(), ctx.as_slice(), &sig_array)))
+}
+
+/// The line to print for one line of input, or None if it is malformed.
+fn answer(line: &[u8]) -> Option<Vec<u8>> {
+    let mut text = line;
+    if !text.is_empty() && text[text.len() - 1] == b'\n' {
+        text = text.split_at(text.len() - 1).0;
+    }
+    if text.is_empty() {
+        return Some(Vec::new());
+    }
+    let fields = text::split(text, b' ');
+    if fields.len() < 2 || !text::same(fields[1].as_slice(), b"mldsa87-ed448") {
+        return None;
+    }
+    if fields.len() == 3 && text::same(fields[0].as_slice(), b"public") {
+        return public(fields[2].as_slice());
+    }
+    if fields.len() == 6 && text::same(fields[0].as_slice(), b"sign") {
+        return sign(fields[2].as_slice(), fields[3].as_slice(), fields[4].as_slice(), fields[5].as_slice());
+    }
+    if fields.len() == 6 && text::same(fields[0].as_slice(), b"verify") {
+        return verify(fields[2].as_slice(), fields[3].as_slice(), fields[4].as_slice(), fields[5].as_slice());
+    }
+    None
+}
+
+/// Standard input and output.
+mod serving {
+    use std::io::{self, BufWriter, Write};
+
+    /// Answers each line until the input ends. Ok(false) if a line was malformed.
+    #[unconfined]
+    pub fn serve() -> io::Result<bool> {
+        let input = io::stdin();
+        let mut output = BufWriter::new(io::stdout());
+        let mut line = String::new();
+        loop {
+            line.clear();
+            if input.read_line(&mut line)? == 0 {
+                break;
+            }
+            match super::answer(line.as_bytes()) {
+                Some(text) => output.write_all(text.as_slice())?,
+                None => {
+                    output.flush()?;
+                    return Ok(false);
+                }
+            }
+        }
+        output.flush()?;
+        Ok(true)
+    }
+}
+
+#[unconfined]
+fn main() -> u8 {
+    match serving::serve() {
+        Ok(true) => 0,
+        Ok(false) => 2,
+        Err(_) => 1,
+    }
+}

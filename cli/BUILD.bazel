@@ -1,0 +1,14 @@
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+
+# The test driver, as a proved program: its verdict covers it and what it calls in
+# //composite_mldsa, and through that in rattle-mldsa, rattle-ed448 and rattle-sha3, down to the
+# executable. It reads requests on stdin and prints results.
+rattle_binary(
+    name = "compositecli",
+    deps = [
+        "//composite_mldsa",
+        "@rattle//library/std",
+    ],
+    o3 = True,
+    whole_program = True,
+)

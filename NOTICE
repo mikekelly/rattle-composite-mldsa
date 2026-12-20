@@ -1,0 +1,28 @@
+rattle-composite-mldsa
+Copyright (c) 2026 Mike Kelly. MIT License: LICENSE
+
+It builds on rattle-mldsa (ML-DSA, ported from Cryspen's libcrux-ml-dsa), rattle-ed448 (Ed448)
+and rattle-sha3 (SHA-3 and SHAKE, ported from Microsoft SymCrypt), which Bazel fetches; their
+own NOTICE files list their sources and licences. It includes material from the following
+projects, under their own licences.
+
+Rattle
+  https://github.com/anthropics/rattle, commit 3237c1496bb7566637d2bacf51c67d8c984d4e56
+  Copyright 2026 Anthropic PBC. Apache License 2.0: third_party/rattle/LICENSE.txt, with
+  Rattle's NOTICE in third_party/rattle/NOTICE.txt
+  - MODULE.bazel repeats, modified, the Rust toolchain settings of rattle/MODULE.bazel.
+  - .bazelrc repeats some settings of rattle/.bazelrc.
+
+rattle-mlkem and the hybrid key-exchange repositories
+  - cli/src/main.rt takes its `text` module and its serving loop from rattle-mlkem's
+    cli/src/main.rt (MIT, Copyright (c) 2026 Mike Kelly), by way of rattle-secp384r1mlkem1024,
+    and cli/proofs/Invariants.antt the invariant of `unhex`. The library's structure, the
+    driver, the tests and the docs follow rattle-x25519mlkem768 and rattle-secp384r1mlkem1024
+    (MIT, Copyright (c) 2026 Mike Kelly).
+
+Standards and test vectors
+  README.md, docs/DESIGN.md and the tests cite RFC 10073 (Copyright (c) 2026 IETF Trust and the
+  persons identified as the document authors, under the IETF Trust's Legal Provisions Relating
+  to IETF Documents, https://trustee.ietf.org/license-info), paraphrasing it with short
+  quotations. Its Appendix E test vectors are not included: tests/vectors.py reads a copy that
+  the user supplies, and checks its SHA-256 (SOURCES.md).

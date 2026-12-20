@@ -1,0 +1,49 @@
+-- Composite ML-DSA, RFC 10073, as the contracts of src/ state it (docs/DESIGN.md reads it
+-- against the RFC).
+--
+-- ML-DSA has no functional contract yet (rattle-mldsa's public functions have none), so what it
+-- gives is a parameter here: each function says what the composite makes of whatever ML-DSA
+-- gave. The traditional component's result is a parameter too, so that the contracts can apply
+-- these functions both to its library's specification of its code and to its twin.
+
+from RattleGenerated.Prelude use Bool, List, [], cond, false, leb, length, true, ℕ, ◌&&◌, ◌++◌, ◌∷◌, ◌≡◌
+from native.List use replicate
+from std.Option use Option, none, some
+use Rattle.fips202.specs.Fips202 as fips
+from Rattle.composite_mldsa.types use ContextTooLong, MldsaFailed, SignOutcome, Signed, TraditionalFailed
+
+-- §2.2: Prefix, the ASCII octets of "CompositeAlgorithmSignatures2025".
+abbrev pub prefix : List ℕ
+prefix = [ 67, 111, 109, 112, 111, 115, 105, 116, 101, 65, 108, 103, 111, 114, 105, 116, 104, 109, 83,
+           105, 103, 110, 97, 116, 117, 114, 101, 115, 50, 48, 50, 53 ]
+
+-- §2.2 and §3.2 step 2: the message representative
+-- M' = Prefix ‖ Label ‖ len(ctx) ‖ ctx ‖ PH(M), with len(ctx) one octet (ctx is at most 255).
+abbrev pub message_representative : List ℕ → List ℕ → List ℕ → List ℕ
+message_representative label ctx ph = prefix ++ label ++ [ length ctx ] ++ ctx ++ ph
+
+-- §6: id-MLDSA87-Ed448-SHAKE256's Label, the ASCII octets of "COMPSIG-MLDSA87-Ed448-SHAKE256",
+-- and its PH, SHAKE256 with 64 octets of output (FIPS 202, by rattle-sha3's twin).
+abbrev pub label_mldsa87_ed448 : List ℕ
+label_mldsa87_ed448 = [ 67, 79, 77, 80, 83, 73, 71, 45, 77, 76, 68, 83, 65, 56, 55, 45, 69, 100, 52, 52,
+                        56, 45, 83, 72, 65, 75, 69, 50, 53, 54 ]
+
+abbrev pub mprime_mldsa87_ed448 : List ℕ → List ℕ → List ℕ
+mprime_mldsa87_ed448 ctx m = message_representative label_mldsa87_ed448 ctx (fips.shake256 m 64)
+
+-- §3.2 steps 4 to 6: the outcome and the n-octet signature, from what ML-DSA gave (whether it
+-- signed, and its signature) and what the traditional signer gave (none if it refused).
+-- ML-DSA's failure is reported first. Any failure leaves the signature all zero.
+abbrev pub signed : ℕ → Bool → List ℕ → Option (List ℕ) → SignOutcome × List ℕ
+signed n false msig trad = (MldsaFailed, replicate n 0)
+signed n true msig none = (TraditionalFailed, replicate n 0)
+signed n true msig (some t) = (Signed, msig ++ t)
+
+-- §3.2 step 1, then the rest: a context longer than 255 octets is refused first.
+abbrev pub sign_outcome : ℕ → List ℕ → Bool → List ℕ → Option (List ℕ) → SignOutcome × List ℕ
+sign_outcome n ctx ok msig trad =
+  cond (leb (length ctx) 255) (signed n ok msig trad) (ContextTooLong, replicate n 0)
+
+-- §3.3: valid exactly when the context is at most 255 octets and both components verify.
+abbrev pub verify_outcome : List ℕ → Bool → Bool → Bool
+verify_outcome ctx mldsa_ok trad_ok = leb (length ctx) 255 && mldsa_ok && trad_ok

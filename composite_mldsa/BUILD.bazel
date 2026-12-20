@@ -1,0 +1,16 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+# Composite ML-DSA (RFC 10073): the combiner shared by the composite algorithms, and one module
+# per algorithm, on rattle-mldsa's ML-DSA and the traditional component's library.
+rattle_library(
+    name = "composite_mldsa",
+    deps = [
+        "@rattle//library/std",
+        "@rattle_ed448//ed448",
+        "@rattle_ed448//ed448spec",
+        "@rattle_mldsa//mldsa",
+        "@rattle_sha3//fips202",
+        "@rattle_sha3//sha3",
+    ],
+    visibility = ["//visibility:public"],
+)

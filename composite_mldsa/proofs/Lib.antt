@@ -1,0 +1,33 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Lemmas.Auto use auto, with_elements, with_lists
+from RattleGenerated.Prelude use false, length, take, ◌++◌, ◌≡◌
+from std.Path use ap, ◌∙◌
+from native.List use elements, lengths, replicate
+from Rattle.core.specs.Lemmas.Unsafe.Elements use take_next
+from std.List use append-nil, append_assoc
+from Rattle.composite_mldsa.crate.needs use
+    combiner-append-returns-goal, mldsa87_ed448-sign-returns-then-len-gt255-goal,
+    mldsa87_ed448-sign-returns-then-len-gt255-clause-twin-goal
+from native.List use take-length
+
+pub ruleset default_tactic = (auto, with_elements, with_lists, take_next, append_assoc, append-nil, elements, lengths)
+
+-- A context longer than 255 octets: the outcome is the same whatever ML-DSA would have given,
+-- so any witnesses do.
+pub mldsa87_ed448-sign-returns-then-len-gt255 {𝓁} : mldsa87_ed448-sign-returns-then-len-gt255-goal {𝓁}
+mldsa87_ed448-sign-returns-then-len-gt255 known = (false, replicate 4627 0, grind lengths, grind_qf)
+
+pub mldsa87_ed448-sign-returns-then-len-gt255-clause-twin {𝓁} : mldsa87_ed448-sign-returns-then-len-gt255-clause-twin-goal {𝓁}
+mldsa87_ed448-sign-returns-then-len-gt255-clause-twin known _ _ = (false, replicate 4627 0, grind lengths, grind_qf)
+
+-- At the loop's end i is the length of bytes, all of which have been appended.
+pub combiner-append-returns {𝓁} : combiner-append-returns-goal {𝓁}
+combiner-append-returns known =
+  let inv = known.loop-i.invariant in
+  let at_end : known.loop-i.i ≡ length known.args.bytes.now =
+    omega (inv.0, known.loop-i-test.is, known.len.ensures.value) in
+  let whole : take known.loop-i.i known.args.bytes.now ≡ known.args.bytes.now =
+    ap (λ n. take n known.args.bytes.now) at_end ∙ take-length known.args.bytes.now in
+  known.end-out ∙ inv.1 ∙ ap (λ t. known.args.out.old ++ t) whole

@@ -1,0 +1,168 @@
+"""id-MLDSA87-Ed448-SHAKE256 assembled from OpenSSL's components, against the driver.
+
+    python3 -I tests/openssl.py bazel-bin/cli/compositecli [ROUNDS] [SEED]
+
+OpenSSL 3.5 has no composite ML-DSA, but has both components, so this builds the composite from
+them as RFC 10073 describes it, with M' computed by Python's hashlib, and compares it with the
+driver's byte for byte: OpenSSL's ML-DSA-87 (its key from the 32-byte seed by `-pkeyopt
+hexseed`, signing M' with the Label as its context by `hexcontext-string`, with ML-DSA's rnd
+given by `hextest-entropy`, or by `deterministic:1` for rnd = 0) and OpenSSL's Ed448 (its key
+from the 57-byte private key, signing M' with no context).
+
+Each of ROUNDS rounds (10 by default) draws a private key, a message of 0 to 300 bytes, a context
+of 0 to 255 bytes (empty one round in four) and rnd (zero one round in three), from a generator
+seeded with SEED, and checks:
+- the driver's public key is OpenSSL's ML-DSA-87 public key followed by its Ed448 public key;
+- the driver's signature is OpenSSL's ML-DSA-87 signature followed by its Ed448 signature,
+  byte for byte; OpenSSL verifies each half of it, and the driver verifies it;
+- the driver rejects its signature with one bit flipped in the ML-DSA half, and in the Ed448
+  half; with each half from a signature of another message (halves swapped between two
+  composites); with another message; with another context (a byte added, or removed at
+  255 bytes; or the context replaced); truncated by one byte and extended by one (`invalid`, without a call); with the
+  public key truncated by one byte; and with the two halves' bytes in the other order;
+- composites that OpenSSL's components make in a way that RFC 10073 does not, each of which the
+  driver must reject: with a label that differs in its last byte; with another prefix; with the
+  context's length byte left out; with PH giving 32 bytes in place of 64; with ML-DSA given no
+  context in place of the Label; and with Ed448 given the Label as its context;
+- with a context of 256 bytes, the driver's signing gives `context-too-long`, and its
+  verification of the round's signature with that context `invalid`.
+"""
+
+import hashlib
+import os
+import random
+import subprocess
+import sys
+import tempfile
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import driver  # noqa: E402
+from driver import ED_PK, LABEL, MLDSA_PK, MLDSA_SIG, PREFIX, SIG  # noqa: E402
+
+# PKCS #8 for an Ed448 private key (RFC 8410): the DER before the 57 octets of the key.
+ED448_PKCS8_HEAD = bytes.fromhex("3047020100300506032b6571043b0439")
+
+
+def openssl(*args, data=None):
+    return subprocess.run(["openssl", *args], input=data, capture_output=True, check=True).stdout
+
+
+class Keys:
+    """OpenSSL's two component keys for a composite private key seed ‖ edSK, in `directory`."""
+
+    def __init__(self, directory, name, sk):
+        self.directory = directory
+        self.mldsa = os.path.join(directory, f"{name}-mldsa.pem")
+        self.ed448 = os.path.join(directory, f"{name}-ed448.der")
+        openssl("genpkey", "-algorithm", "ML-DSA-87", "-pkeyopt", f"hexseed:{sk[:32].hex()}", "-out", self.mldsa)
+        with open(self.ed448, "wb") as f:
+            f.write(ED448_PKCS8_HEAD + sk[32:])
+        self.public = (openssl("pkey", "-in", self.mldsa, "-pubout", "-outform", "DER")[-MLDSA_PK:]
+                       + openssl("pkey", "-in", self.ed448, "-inform", "DER", "-pubout", "-outform", "DER")[-ED_PK:])
+
+    def path(self, name, data):
+        p = os.path.join(self.directory, name)
+        with open(p, "wb") as f:
+            f.write(data)
+        return p
+
+    def mldsa_sign(self, mprime, rnd, context=LABEL, deterministic=False):
+        args = ["pkeyutl", "-sign", "-rawin", "-inkey", self.mldsa, "-in", self.path("m.bin", mprime)]
+        if context:
+            args += ["-pkeyopt", f"hexcontext-string:{context.hex()}"]
+        args += ["-pkeyopt", "deterministic:1"] if deterministic else ["-pkeyopt", f"hextest-entropy:{rnd.hex()}"]
+        return openssl(*args)
+
+    def ed448_sign(self, mprime, context=b""):
+        args = ["pkeyutl", "-sign", "-rawin", "-inkey", self.ed448, "-keyform", "DER", "-in", self.path("m.bin", mprime)]
+        if context:
+            args += ["-pkeyopt", "instance:Ed448", "-pkeyopt", f"hexcontext-string:{context.hex()}"]
+        return openssl(*args)
+
+    def mldsa_verifies(self, mprime, sig):
+        proc = subprocess.run(["openssl", "pkeyutl", "-verify", "-rawin", "-inkey", self.mldsa, "-in", self.path("m.bin", mprime),
+                               "-sigfile", self.path("s.bin", sig), "-pkeyopt", f"hexcontext-string:{LABEL.hex()}"],
+                              capture_output=True)
+        return proc.returncode == 0
+
+    def ed448_verifies(self, mprime, sig):
+        proc = subprocess.run(["openssl", "pkeyutl", "-verify", "-rawin", "-inkey", self.ed448, "-keyform", "DER",
+                               "-in", self.path("m.bin", mprime), "-sigfile", self.path("s.bin", sig)], capture_output=True)
+        return proc.returncode == 0
+
+
+def flip(data, start, end, rng):
+    out = bytearray(data)
+    out[rng.randrange(start, end)] ^= 1 << rng.randrange(8)
+    return bytes(out)
+
+
+def main():
+    binary = sys.argv[1]
+    rounds = int(sys.argv[2]) if len(sys.argv) > 2 else 10
+    rng = random.Random(int(sys.argv[3]) if len(sys.argv) > 3 else 1)
+    version = openssl("version").decode().strip()
+    checks = driver.Checks()
+    with tempfile.TemporaryDirectory() as directory:
+        for r in range(rounds):
+            sk = rng.randbytes(driver.SK)
+            message = rng.randbytes(rng.randrange(301))
+            ctx = b"" if r % 4 == 0 else rng.randbytes(rng.randrange(256))
+            rnd = bytes(32) if r % 3 == 0 else rng.randbytes(32)
+            keys = Keys(directory, f"k{r}", sk)
+            mprime = driver.representative(message, ctx)
+            expected = keys.mldsa_sign(mprime, rnd, deterministic=(r % 6 == 0)) + keys.ed448_sign(mprime)
+            other_message = message + b"\x00"
+            other_mprime = driver.representative(other_message, ctx)
+            other = keys.mldsa_sign(other_mprime, rnd) + keys.ed448_sign(other_mprime)
+
+            pk_hex, sig_hex = driver.answers(binary, [driver.public(sk), driver.sign(sk, rnd, message, ctx)])
+            checks.expect(f"round {r}: the public key is OpenSSL's components'", pk_hex, keys.public.hex())
+            checks.expect(f"round {r}: the signature is OpenSSL's components', byte for byte", sig_hex, expected.hex())
+            if len(sig_hex) != 2 * SIG:
+                continue
+            sig = bytes.fromhex(sig_hex)
+            pk = keys.public
+            checks.expect(f"round {r}: OpenSSL verifies the ML-DSA half", keys.mldsa_verifies(mprime, sig[:MLDSA_SIG]), True)
+            checks.expect(f"round {r}: OpenSSL verifies the Ed448 half", keys.ed448_verifies(mprime, sig[MLDSA_SIG:]), True)
+
+            # Each a request whose answer must be `invalid`, but the first, which must be `valid`.
+            rejected = [
+                ("its own signature", pk, message, ctx, sig),
+                ("a bit flipped in the ML-DSA half", pk, message, ctx, flip(sig, 0, MLDSA_SIG, rng)),
+                ("a bit flipped in the Ed448 half", pk, message, ctx, flip(sig, MLDSA_SIG, SIG, rng)),
+                ("the ML-DSA half of another message's signature", pk, message, ctx, other[:MLDSA_SIG] + sig[MLDSA_SIG:]),
+                ("the Ed448 half of another message's signature", pk, message, ctx, sig[:MLDSA_SIG] + other[MLDSA_SIG:]),
+                ("another message", pk, other_message, ctx, sig),
+                ("the context with a byte added or removed", pk, message, ctx + b"\x01" if len(ctx) < 255 else ctx[:-1], sig),
+                ("another context" if ctx else "a context of one byte", pk, message, b"" if ctx else b"\x00", sig),
+                ("the signature truncated by one byte", pk, message, ctx, sig[:-1]),
+                ("the signature extended by one byte", pk, message, ctx, sig + b"\x00"),
+                ("the public key truncated by one byte", pk[:-1], message, ctx, sig),
+                ("the halves' bytes in the other order", pk, message, ctx, sig[MLDSA_SIG:] + sig[:MLDSA_SIG]),
+            ]
+            ph = hashlib.shake_256(message).digest(64)
+            wrong = [
+                ("a label that differs in its last byte", driver.representative(message, ctx, label=LABEL[:-1] + b"7"), LABEL[:-1] + b"7", b""),
+                ("another prefix", driver.representative(message, ctx, prefix=PREFIX[:-1] + b"4"), LABEL, b""),
+                ("the context's length byte left out", PREFIX + LABEL + ctx + ph, LABEL, b""),
+                ("PH giving 32 bytes", PREFIX + LABEL + bytes([len(ctx)]) + ctx + ph[:32], LABEL, b""),
+                ("ML-DSA given no context", mprime, b"", b""),
+                ("Ed448 given the Label as its context", mprime, LABEL, LABEL),
+            ]
+            for name, m2, mldsa_ctx, ed_ctx in wrong:
+                composite = keys.mldsa_sign(m2, rnd, context=mldsa_ctx) + keys.ed448_sign(m2, context=ed_ctx)
+                rejected.append((f"OpenSSL's composite with {name}", pk, message, ctx, composite))
+            long_ctx = rng.randbytes(256)
+            requests = [driver.verify(p, m, c, s) for _, p, m, c, s in rejected]
+            requests += [driver.sign(sk, rnd, message, long_ctx), driver.verify(pk, message, long_ctx, sig)]
+            out = driver.answers(binary, requests)
+            for i, ((name, *_), have) in enumerate(zip(rejected, out)):
+                checks.expect(f"round {r}: {name}", have, "valid" if i == 0 else "invalid")
+            checks.expect(f"round {r}: signing with a context of 256 bytes", out[-2], "context-too-long")
+            checks.expect(f"round {r}: verifying with a context of 256 bytes", out[-1], "invalid")
+    checks.finish(f"{version}, {rounds} rounds")
+
+
+if __name__ == "__main__":
+    main()

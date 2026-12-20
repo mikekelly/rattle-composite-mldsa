@@ -1,0 +1,38 @@
+//! Composite ML-DSA (RFC 10073): signatures that combine ML-DSA (FIPS 204) with a traditional
+//! algorithm, so that a signature is valid only if both components are.
+//!
+//! - `combiner`: what the composite algorithms share, the message representative
+//!   M' = Prefix ‖ Label ‖ len(ctx) ‖ ctx ‖ PH(M) (RFC 10073 §2.2).
+//! - `mldsa87_ed448`: id-MLDSA87-Ed448-SHAKE256 (ML-DSA-87 and Ed448, PH = SHAKE256/64).
+//!
+//! The API is deterministic: the caller supplies the randomness, the private key's bytes and
+//! ML-DSA's signing randomness rnd. Each public function calls ML-DSA, which has no functional
+//! contract yet, and passes what it gave to a function that does the rest, whose contract says
+//! exactly what it writes in terms of those values; the public contracts quantify over
+//! ML-DSA's outputs. The traditional component's part is stated twice: by its library's
+//! specification of its code, unconditionally, and by its twin, given that library's
+//! hypotheses (for Ed448, rattle-ed448's `EdwardsLaws` and `ShakeLanes`, which it does not
+//! prove).
+
+#![targets("x86_64-linux")]
+#![total]
+
+pub mod combiner;
+pub mod mldsa87_ed448;
+
+/// How a signing ended. Every outcome but `Signed` leaves the signature all zero.
+#[derive(Clone, Copy)]
+pub enum SignOutcome {
+    /// The signature is written.
+    Signed,
+    /// The application context is longer than 255 octets (RFC 10073 §3.2 step 1).
+    ContextTooLong,
+    /// ML-DSA did not sign (rattle-mldsa's `SigningError`: its rejection loop ran out of
+    /// attempts, or the signing key that the seed expands to fails its key policy) (§3.2
+    /// step 5).
+    MldsaFailed,
+    /// The traditional signer refused (§3.2 step 5). Ed448 refuses only a context longer than
+    /// 255 octets, and the composite gives it an empty one, so `mldsa87_ed448` never returns
+    /// this.
+    TraditionalFailed,
+}
