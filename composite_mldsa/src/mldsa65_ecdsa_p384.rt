@@ -169,7 +169,8 @@ fn assemble_verdict(mldsa_ok: bool, public: &[u8; 2049], mprime: &[u8], signatur
 }
 
 /// The private key mldsaSeed ‖ tradSK (§4.2) of the ML-DSA seed and the ECDSA private key whose
-/// 48 octets, big-endian, are `d`.
+/// 48 octets, big-endian, are `d`. It encodes any 48 octets: whether d is in [1, n − 1] is
+/// checked when the key is used, by `public_key` and `sign`.
 pub fn private_key(seed: &[u8; 32], d: &[u8; 48], private_key: &mut [u8; 96])
     ensures { private_key.new ≡ seed.now ++ specs.ec_private_key d.now }
 {
@@ -248,23 +249,23 @@ pub fn sign(private_key: &[u8; 96], message: &[u8], context: &[u8], randomness: 
 }
 
 /// Whether `signature` is valid for `message` with the application `context` under `public`
-/// (§3.3): false if the context is longer than 255 octets or the signature shorter than 3309;
-/// otherwise true exactly when ML-DSA-65 verifies the first 3309 octets on M' with the first
-/// 1952 of the key and the Label as its context, and ECDSA the rest, as DER, with SHA-384 and
-/// the last 97.
+/// (§3.3): false if the context is longer than 255 octets, or, before M' is built, if the
+/// signature's length is outside [3317, 3413] (3309 and 8 to 104 octets of DER); otherwise
+/// true exactly when ML-DSA-65 verifies the first 3309 octets on M' with the first 1952 of the key
+/// and the Label as its context, and ECDSA the rest, as DER, with SHA-384 and the last 97.
 #[partial]
 #[never_panics]
 pub fn verify(public: &[u8; 2049], message: &[u8], context: &[u8], signature: &[u8]) -> bool
     ensures value {
         (mldsa_ok : Bool)
-        × (result ≡ specs.verify_outcome_der context.now 3309 signature.now mldsa_ok
+        × (result ≡ specs.verify_outcome_der context.now 3317 3413 signature.now mldsa_ok
             (verify_der_rcb (drop 1952 public.now) (specs.mprime_mldsa65_ecdsa_p384 context.now message.now)
                 (drop 3309 signature.now)))
     }
     ensures twin {
         RcbLaws →
         (mldsa_ok : Bool)
-        × (result ≡ specs.verify_outcome_der context.now 3309 signature.now mldsa_ok
+        × (result ≡ specs.verify_outcome_der context.now 3317 3413 signature.now mldsa_ok
             (ecdsa.verify_der (drop 1952 public.now) (specs.mprime_mldsa65_ecdsa_p384 context.now message.now)
                 (drop 3309 signature.now)))
     }
@@ -272,7 +273,7 @@ pub fn verify(public: &[u8; 2049], message: &[u8], context: &[u8], signature: &[
     if context.len() > 255 {
         return false;
     }
-    if signature.len() < 3309 {
+    if signature.len() < 3317 || signature.len() > 3413 {
         return false;
     }
     let mprime = representative(message, context);

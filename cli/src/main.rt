@@ -1,6 +1,6 @@
 //! A test driver for `composite_mldsa`, as a proved program: its verdict covers this file and
 //! every function that it calls in `composite_mldsa`, and through it in `mldsa`, `ed448`,
-//! `sha3` and `keccak`, down to the executable. It is `#![never_panics]`: no input makes it
+//! `p384`, `sha2`, `sha3` and `keccak`, down to the executable. It is `#![never_panics]`: no input makes it
 //! panic. That it answers a malformed line with exit status 2, and everything it prints, are
 //! not proved: the tests check them.
 //!
@@ -21,7 +21,8 @@
 //!   length.
 //! - `privatekey ALG SEED D`, for the ECDSA algorithms: SEED is ML-DSA's seed (32 bytes) and D
 //!   the ECDSA private key (48 bytes). Prints the private key mldsaSeed ‖ ECPrivateKey(D), from
-//!   the algorithm's `private_key`.
+//!   the algorithm's `private_key`, for any 48 bytes: an answer says only that D was encoded,
+//!   and `public` or `sign` refuses a D that is 0 or not below n.
 //!
 //! Byte strings are in hex, read in either case and printed in lower case; MSG, CTX, PK and
 //! SIG are `-` for no bytes, and no field may be empty. Fields are split by single spaces.

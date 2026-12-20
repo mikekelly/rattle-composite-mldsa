@@ -28,7 +28,7 @@ from driver import ALG  # noqa: E402
 SK, RND, MSG, CTX = "11" * 89, "22" * 32, "3344", "55"
 SEED, D = "33" * 32, "44" * 48
 EC_SK = SEED + driver.ec_private_key(bytes.fromhex(D)).hex()
-MALFORMED, EDGE = 249, 35
+MALFORMED, EDGE = 249, 39
 
 
 def malformed_lines(alg, sk, pk, sig, privatekey):
@@ -73,15 +73,20 @@ def edge_cases(alg, pk, sig, sig_any_length):
         (f"verify {alg} {pk} {MSG} - {sig}", "invalid", "the signature with no context"),
     ]
     if sig_any_length:
+        mldsa_sig, max_sig = sig_any_length
         edge += [(f"verify {alg} {pk} {MSG} {CTX} -", "invalid", "no signature"),
-                 (f"verify {alg} {pk} {MSG} {CTX} {sig[:-208]}", "invalid", "the signature without its last 104 bytes")]
+                 (f"verify {alg} {pk} {MSG} {CTX} {sig[:-208]}", "invalid", "the signature without its last 104 bytes"),
+                 (f"verify {alg} {pk} {MSG} {CTX} {sig[:2 * mldsa_sig] + '00' * 7}", "invalid",
+                  "ML-DSA's signature and 7 more bytes, one short of the shortest DER"),
+                 (f"verify {alg} {pk} {MSG} {CTX} {(sig + '00' * max_sig)[:2 * max_sig + 2]}", "invalid",
+                  "a signature one byte longer than the longest")]
     return edge
 
 
 def main():
     binary = sys.argv[1]
     failures = []
-    algs = [(ALG, SK, False)] + [(alg.name, EC_SK, True) for alg in driver.EC_ALGS]
+    algs = [(ALG, SK, None)] + [(alg.name, EC_SK, (alg.mldsa_sig, alg.max_sig)) for alg in driver.EC_ALGS]
     bad, edge, goods = [], [], []
     for alg, sk, ecdsa in algs:
         good = f"public {alg} {sk}"

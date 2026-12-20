@@ -56,8 +56,8 @@ BUGS = {
                "    if !p384::ecdsa::sign(&d, message.split_at(32).1, &mut raw) {")]),
     12: ("ML-DSA-65's composite always 104 octets after ML-DSA's signature, whatever the DER's length",
          [(P65, "    *signature_length = 3309 + der_length;", "    *signature_length = 3309 + 104;")]),
-    13: ("ML-DSA-65's `verify` without its check that the signature has at least 3309 octets",
-         [(P65, "    if signature.len() < 3309 {\n        return false;\n    }\n", "")]),
+    13: ("ML-DSA-65's `verify` without its check that the signature's length is in [3317, 3413]",
+         [(P65, "    if signature.len() < 3317 || signature.len() > 3413 {\n        return false;\n    }\n", "")]),
 }
 
 

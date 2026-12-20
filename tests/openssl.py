@@ -47,8 +47,10 @@ message, a context and rnd as above, and checks (33 checks):
 - the driver rejects its signature with a bit flipped in either half, with either half from
   another message's composite, with another message or context, truncated or extended by one
   octet, cut to ML-DSA's signature alone or one octet shorter, with the key truncated, and with
-  the halves in the other order; with the DER signature in BER's other forms (a long-form
-  length, a leading zero in r's INTEGER, another tag for the SEQUENCE or for r); and composites
+  the halves in the other order; with the DER signature changed: in BER's long form for the
+  SEQUENCE's length (valid BER, not DER), with a redundant leading zero in r's INTEGER (invalid
+  in BER and DER alike), and with tag 31 (SET) for the SEQUENCE or 03 (BIT STRING) for r's
+  INTEGER (the wrong types); and composites
   with a wrong Label or prefix, the length octet left out, PH = SHA-384, ML-DSA without the
   Label, or ECDSA with SHA-512;
 - it accepts the composite with (r, n − s) for ECDSA's (r, s): ECDSA's own malleability, which
@@ -253,12 +255,13 @@ def ecdsa_round(binary, alg, r, rng, directory, checks):
         ("one octet less than the ML-DSA signature", pk, message, ctx, mldsa_half[:-1], "invalid"),
         ("the public key truncated by one octet", pk[:-1], message, ctx, sig, "invalid"),
         ("the halves in the other order", pk, message, ctx, der + mldsa_half, "invalid"),
-        ("the DER with a long-form length", pk, message, ctx, mldsa_half + b"\x30\x81" + der[1:2] + der[2:], "invalid"),
-        ("the DER with a leading zero in r", pk, message, ctx,
+        ("the DER in BER's long form for the SEQUENCE's length", pk, message, ctx,
+         mldsa_half + b"\x30\x81" + der[1:2] + der[2:], "invalid"),
+        ("the DER with a redundant leading zero in r's INTEGER (invalid BER too)", pk, message, ctx,
          mldsa_half + b"\x30" + bytes([der[1] + 1]) + b"\x02" + bytes([len(rbody) + 1]) + b"\x00" + rbody + der_int(s_),
          "invalid"),
-        ("the DER with tag 31 for the SEQUENCE", pk, message, ctx, mldsa_half + b"\x31" + der[1:], "invalid"),
-        ("the DER with tag 03 for r", pk, message, ctx, mldsa_half + der[:2] + b"\x03" + der[3:], "invalid"),
+        ("the DER with tag 31 (SET) for the SEQUENCE", pk, message, ctx, mldsa_half + b"\x31" + der[1:], "invalid"),
+        ("the DER with tag 03 (BIT STRING) for r's INTEGER", pk, message, ctx, mldsa_half + der[:2] + b"\x03" + der[3:], "invalid"),
     ]
     wrong = [
         ("a label that differs in its last byte", alg.representative(message, ctx, label=alg.label[:-1] + b"3"), None, "sha384"),

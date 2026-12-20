@@ -66,10 +66,12 @@ abbrev pub sign_outcome_der : ℕ → List ℕ → Bool → List ℕ → Option 
 sign_outcome_der n ctx ok msig trad =
   cond (leb (length ctx) 255) (signed_der n ok msig trad) (ContextTooLong, replicate n 0, 0)
 
--- §3.3 for a signature of variable length: also invalid if it is shorter than ML-DSA's
--- signature (step 2: it does not split into the components).
-abbrev pub verify_outcome_der : List ℕ → ℕ → List ℕ → Bool → Bool → Bool
-verify_outcome_der ctx n sig mldsa_ok trad_ok = leb (length ctx) 255 && leb n (length sig) && mldsa_ok && trad_ok
+-- §3.3 for a signature of variable length: also invalid, at step 2 and so before M' is built,
+-- if its length is outside [lo, hi], the lengths that ML-DSA's signature and a DER signature
+-- of 8 to 104 octets can make.
+abbrev pub verify_outcome_der : List ℕ → ℕ → ℕ → List ℕ → Bool → Bool → Bool
+verify_outcome_der ctx lo hi sig mldsa_ok trad_ok =
+  leb (length ctx) 255 && leb lo (length sig) && leb (length sig) hi && mldsa_ok && trad_ok
 
 -- §6: the ECDSA-P384 algorithms' Labels, the ASCII octets of "COMPSIG-MLDSA65-ECDSA-P384-SHA512"
 -- and "COMPSIG-MLDSA87-ECDSA-P384-SHA512", and their PH, SHA-512 (FIPS 180-4, by rattle-sha2's

@@ -26,8 +26,9 @@ For each ECDSA-P384 algorithm, with the vector's sk and pk (18 checks each):
 - s and sWithContext verify as above, and do not with the other's context nor over another
   message;
 - the driver signs m with each context, with rnd zero and random: each signature verifies with
-  its own context and not with the other; the vector's ECDSA halves are randomized, so they are
-  not compared, but the driver's, from RFC 6979, are the same for both values of rnd.
+  its own context and not with the other. Appendix E does not say how the vectors' ECDSA k was
+  made, so their ECDSA halves cannot be reproduced byte for byte and are not compared; the
+  driver's, from RFC 6979, are the same for both values of rnd.
 """
 
 import base64
@@ -72,7 +73,7 @@ def load(path):
     for alg in EC_ALGS:
         c = case_of(vectors, TC_IDS[alg.name])
         driver.require(len(c["pk"]) == alg.pk and len(c["sk"]) == alg.sk, f"{alg.name}: pk or sk has the wrong length")
-        driver.require(alg.mldsa_sig < len(c["s"]) <= alg.max_sig and alg.mldsa_sig < len(c["sWithContext"]) <= alg.max_sig,
+        driver.require(alg.mldsa_sig + 8 <= len(c["s"]) <= alg.max_sig and alg.mldsa_sig + 8 <= len(c["sWithContext"]) <= alg.max_sig,
                        f"{alg.name}: s or sWithContext has a length outside the algorithm's")
         ec_cases[alg.name] = c
     return case, ec_cases
