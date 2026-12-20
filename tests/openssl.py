@@ -25,7 +25,8 @@ seeded with SEED, and checks:
   context's length byte left out; with PH giving 32 bytes in place of 64; with ML-DSA given no
   context in place of the Label; and with Ed448 given the Label as its context;
 - with a context of 256 bytes, the driver's signing gives `context-too-long`, and its
-  verification of the round's signature with that context `invalid`.
+  verification gives `invalid`, both of the round's signature and of OpenSSL's composite over
+  the M' whose length byte would wrap to 0 (which only the length check rejects).
 """
 
 import hashlib
@@ -153,14 +154,22 @@ def main():
             for name, m2, mldsa_ctx, ed_ctx in wrong:
                 composite = keys.mldsa_sign(m2, rnd, context=mldsa_ctx) + keys.ed448_sign(m2, context=ed_ctx)
                 rejected.append((f"OpenSSL's composite with {name}", pk, message, ctx, composite))
+            # A context of 256 bytes, which RFC 10073 §3.2 and §3.3 refuse at step 1. The last
+            # composite signs the M' that a length byte wrapped to 0 would give, so that only the
+            # length check can reject it.
             long_ctx = rng.randbytes(256)
+            wrapped = PREFIX + LABEL + b"\x00" + long_ctx + ph
+            wrapped_sig = keys.mldsa_sign(wrapped, rnd) + keys.ed448_sign(wrapped)
             requests = [driver.verify(p, m, c, s) for _, p, m, c, s in rejected]
-            requests += [driver.sign(sk, rnd, message, long_ctx), driver.verify(pk, message, long_ctx, sig)]
+            requests += [driver.sign(sk, rnd, message, long_ctx), driver.verify(pk, message, long_ctx, sig),
+                         driver.verify(pk, message, long_ctx, wrapped_sig)]
             out = driver.answers(binary, requests)
             for i, ((name, *_), have) in enumerate(zip(rejected, out)):
                 checks.expect(f"round {r}: {name}", have, "valid" if i == 0 else "invalid")
-            checks.expect(f"round {r}: signing with a context of 256 bytes", out[-2], "context-too-long")
-            checks.expect(f"round {r}: verifying with a context of 256 bytes", out[-1], "invalid")
+            checks.expect(f"round {r}: signing with a context of 256 bytes", out[-3], "context-too-long")
+            checks.expect(f"round {r}: verifying the round's signature with a context of 256 bytes", out[-2], "invalid")
+            checks.expect(f"round {r}: verifying, with a context of 256 bytes, a signature of the M' whose length "
+                          "byte wraps to 0", out[-1], "invalid")
     checks.finish(f"{version}, {rounds} rounds")
 
 
