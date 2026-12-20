@@ -6,10 +6,16 @@
 -- gave. The traditional component's result is a parameter too, so that the contracts can apply
 -- these functions both to its library's specification of its code and to its twin.
 
-from RattleGenerated.Prelude use Bool, List, [], cond, false, leb, length, true, ℕ, ◌&&◌, ◌++◌, ◌∷◌, ◌≡◌
-from native.List use replicate
+from RattleGenerated.Prelude use Bool, List, [], cond, false, leb, length, true, ℕ, ◌&&◌, ◌++◌, ◌+◌, ◌-◌, ◌∷◌, ◌≡◌
+from native.Bool use eqb
+from native.List use drop, get_or, replicate, take
 from std.Option use Option, none, some
 use Rattle.fips202.specs.Fips202 as fips
+use Rattle.fips180.specs.Sha2 as sha2
+use Rattle.p384spec.specs.Ecdsa as ecdsa
+use Rattle.p384spec.specs.P384 as p384
+from Rattle.p384.specs.Ecdh use public_key_rcb
+from Rattle.p384.specs.Ecdsa use sign_rcb
 from Rattle.composite_mldsa.types use ContextTooLong, MldsaFailed, SignOutcome, Signed, TraditionalFailed
 
 -- §2.2: Prefix, the ASCII octets of "CompositeAlgorithmSignatures2025".
@@ -47,3 +53,98 @@ sign_outcome n ctx ok msig trad =
 -- §3.3: valid exactly when the context is at most 255 octets and both components verify.
 abbrev pub verify_outcome : List ℕ → Bool → Bool → Bool
 verify_outcome ctx mldsa_ok trad_ok = leb (length ctx) 255 && mldsa_ok && trad_ok
+
+-- The same with a traditional signature of variable length (ECDSA's DER), in an n-octet buffer:
+-- the outcome, the buffer, and the signature's length, which is the buffer's first octets; the
+-- rest of the buffer is zero.
+abbrev pub signed_der : ℕ → Bool → List ℕ → Option (List ℕ) → SignOutcome × List ℕ × ℕ
+signed_der n false msig trad = (MldsaFailed, replicate n 0, 0)
+signed_der n true msig none = (TraditionalFailed, replicate n 0, 0)
+signed_der n true msig (some t) = (Signed, msig ++ t ++ replicate (n - length msig - length t) 0, length msig + length t)
+
+abbrev pub sign_outcome_der : ℕ → List ℕ → Bool → List ℕ → Option (List ℕ) → SignOutcome × List ℕ × ℕ
+sign_outcome_der n ctx ok msig trad =
+  cond (leb (length ctx) 255) (signed_der n ok msig trad) (ContextTooLong, replicate n 0, 0)
+
+-- §3.3 for a signature of variable length: also invalid if it is shorter than ML-DSA's
+-- signature (step 2: it does not split into the components).
+abbrev pub verify_outcome_der : List ℕ → ℕ → List ℕ → Bool → Bool → Bool
+verify_outcome_der ctx n sig mldsa_ok trad_ok = leb (length ctx) 255 && leb n (length sig) && mldsa_ok && trad_ok
+
+-- §6: the ECDSA-P384 algorithms' Labels, the ASCII octets of "COMPSIG-MLDSA65-ECDSA-P384-SHA512"
+-- and "COMPSIG-MLDSA87-ECDSA-P384-SHA512", and their PH, SHA-512 (FIPS 180-4, by rattle-sha2's
+-- twin).
+abbrev pub label_mldsa65_ecdsa_p384 : List ℕ
+label_mldsa65_ecdsa_p384 = [ 67, 79, 77, 80, 83, 73, 71, 45, 77, 76, 68, 83, 65, 54, 53, 45, 69, 67, 68, 83,
+                             65, 45, 80, 51, 56, 52, 45, 83, 72, 65, 53, 49, 50 ]
+
+abbrev pub label_mldsa87_ecdsa_p384 : List ℕ
+label_mldsa87_ecdsa_p384 = [ 67, 79, 77, 80, 83, 73, 71, 45, 77, 76, 68, 83, 65, 56, 55, 45, 69, 67, 68, 83,
+                             65, 45, 80, 51, 56, 52, 45, 83, 72, 65, 53, 49, 50 ]
+
+abbrev pub mprime_mldsa65_ecdsa_p384 : List ℕ → List ℕ → List ℕ
+mprime_mldsa65_ecdsa_p384 ctx m = message_representative label_mldsa65_ecdsa_p384 ctx (sha2.sha512 m)
+
+abbrev pub mprime_mldsa87_ecdsa_p384 : List ℕ → List ℕ → List ℕ
+mprime_mldsa87_ecdsa_p384 ctx m = message_representative label_mldsa87_ecdsa_p384 ctx (sha2.sha512 m)
+
+-- §4.2: the ECDSA private key is RFC 5915's ECPrivateKey with the named curve and without the
+-- public key, in DER. For P-384: SEQUENCE (30, 62 octets) of the version, INTEGER 1 (02 01 01),
+-- the private key d as an OCTET STRING of 48 octets (04 30, then d), and the parameters, [0]
+-- (A0 07) holding the OID of secp384r1, 1.3.132.0.34 (06 05 2B 81 04 00 22): 64 octets.
+abbrev pub ec_private_key_head : List ℕ
+ec_private_key_head = [ 48, 62, 2, 1, 1, 4, 48 ]
+
+abbrev pub ec_private_key_tail : List ℕ
+ec_private_key_tail = [ 160, 7, 6, 5, 43, 129, 4, 0, 34 ]
+
+abbrev pub ec_private_key : List ℕ → List ℕ
+ec_private_key d = ec_private_key_head ++ d ++ ec_private_key_tail
+
+-- Whether the 64 octets k have the 16 octets that every such encoding has, around d.
+abbrev pub ec_private_key_ok : List ℕ → Bool
+ec_private_key_ok k =
+  eqb (get_or k 0 0) 48 && eqb (get_or k 1 0) 62 && eqb (get_or k 2 0) 2 && eqb (get_or k 3 0) 1
+  && eqb (get_or k 4 0) 1 && eqb (get_or k 5 0) 4 && eqb (get_or k 6 0) 48
+  && eqb (get_or k 55 0) 160 && eqb (get_or k 56 0) 7 && eqb (get_or k 57 0) 6 && eqb (get_or k 58 0) 5
+  && eqb (get_or k 59 0) 43 && eqb (get_or k 60 0) 129 && eqb (get_or k 61 0) 4 && eqb (get_or k 62 0) 0
+  && eqb (get_or k 63 0) 34
+
+-- d, if the 64 octets k are its ECPrivateKey; none for any other octets.
+abbrev pub ec_private_key_d : List ℕ → Option (List ℕ)
+ec_private_key_d k = cond (ec_private_key_ok k) (some (take 48 (drop 7 k))) none
+
+-- The ECDSA half from the 64 octets of tradSK: none if they are not an ECPrivateKey, or if its d
+-- is refused; otherwise the public key, or the DER signature (RFC 3279 §2.2.3) of M with
+-- SHA-384. `_value` by rattle-p384's specification of its code, `_twin` by its P-384 twin.
+abbrev pub der_of : Option (List ℕ) → Option (List ℕ)
+der_of none = none
+der_of (some raw) = some (ecdsa.der_of_raw raw)
+
+abbrev pub ecdsa_sign_value_d : Option (List ℕ) → List ℕ → Option (List ℕ)
+ecdsa_sign_value_d none m = none
+ecdsa_sign_value_d (some d) m = der_of (sign_rcb d m)
+
+abbrev pub ecdsa_sign_twin_d : Option (List ℕ) → List ℕ → Option (List ℕ)
+ecdsa_sign_twin_d none m = none
+ecdsa_sign_twin_d (some d) m = der_of (ecdsa.sign d m)
+
+abbrev pub ecdsa_sign_value : List ℕ → List ℕ → Option (List ℕ)
+ecdsa_sign_value k m = ecdsa_sign_value_d (ec_private_key_d k) m
+
+abbrev pub ecdsa_sign_twin : List ℕ → List ℕ → Option (List ℕ)
+ecdsa_sign_twin k m = ecdsa_sign_twin_d (ec_private_key_d k) m
+
+abbrev pub ecdsa_public_value_d : Option (List ℕ) → Option (List ℕ)
+ecdsa_public_value_d none = none
+ecdsa_public_value_d (some d) = public_key_rcb d
+
+abbrev pub ecdsa_public_twin_d : Option (List ℕ) → Option (List ℕ)
+ecdsa_public_twin_d none = none
+ecdsa_public_twin_d (some d) = p384.public_key d
+
+abbrev pub ecdsa_public_value : List ℕ → Option (List ℕ)
+ecdsa_public_value k = ecdsa_public_value_d (ec_private_key_d k)
+
+abbrev pub ecdsa_public_twin : List ℕ → Option (List ℕ)
+ecdsa_public_twin k = ecdsa_public_twin_d (ec_private_key_d k)

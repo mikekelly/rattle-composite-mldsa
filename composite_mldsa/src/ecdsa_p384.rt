@@ -1,0 +1,119 @@
+//! The ECDSA P-384 half that id-MLDSA65-ECDSA-P384-SHA512 and id-MLDSA87-ECDSA-P384-SHA512
+//! share: the private key's encoding (RFC 10073 §4.2: RFC 5915's ECPrivateKey with the named
+//! curve and without the public key, in DER), and the public key, signature and verdict of
+//! rattle-p384's ECDSA with SHA-384.
+
+ghost { use Rattle.p384spec.specs.Ecdsa as ecdsa };
+ghost { use Rattle.p384spec.specs.P384 as p384twin };
+ghost { from Rattle.p384.specs.Ecdsa use verify_der_rcb };
+ghost { from Rattle.p384.specs.Lemmas.Twin use RcbLaws };
+ghost { from native.List use drop, replicate, take };
+ghost { from std.Option use none, some };
+
+/// The ECPrivateKey's DER before d: a SEQUENCE of 62 octets, the version (INTEGER 1), and an
+/// OCTET STRING of 48 octets.
+pub const HEAD: [u8; 7] = [48, 62, 2, 1, 1, 4, 48];
+
+/// After d: the parameters, [0] of 7 octets holding secp384r1's OID, 1.3.132.0.34.
+pub const TAIL: [u8; 9] = [160, 7, 6, 5, 43, 129, 4, 0, 34];
+
+/// The ECPrivateKey of the private key whose 48 octets, big-endian, are `d`.
+pub fn encode(d: &[u8; 48], out: &mut [u8; 64])
+    ensures { out.new ≡ specs.ec_private_key d.now }
+    ensures parses { specs.ec_private_key_d out.new ≡ some d.now }
+{
+    let mut buf = [0u8; 64];
+    let (head, rest) = buf.split_at_mut(7);
+    head.copy_from_slice(&HEAD);
+    let (middle, tail) = rest.split_at_mut(48);
+    middle.copy_from_slice(d);
+    tail.copy_from_slice(&TAIL);
+    *out = buf;
+}
+
+/// d, from an ECPrivateKey: true, with its 48 octets in `d`, exactly when `key` has the 16
+/// octets that the encoding of every d has; otherwise false, with 48 zeros. Since `key` has
+/// 64 octets, that is when it is `encode`'s output for some d.
+pub fn scalar(key: &[u8; 64], d: &mut [u8; 48]) -> bool
+    ensures {
+        elim (specs.ec_private_key_d key.now) [
+          none ↦ (result ≡ false) × (d.new ≡ replicate 48 0)
+        | some v ↦ (result ≡ true) × (d.new ≡ v)
+        ]
+    }
+{
+    let ok = (key[0] == 48u8) & (key[1] == 62u8) & (key[2] == 2u8) & (key[3] == 1u8)
+        & (key[4] == 1u8) & (key[5] == 4u8) & (key[6] == 48u8)
+        & (key[55] == 160u8) & (key[56] == 7u8) & (key[57] == 6u8) & (key[58] == 5u8)
+        & (key[59] == 43u8) & (key[60] == 129u8) & (key[61] == 4u8) & (key[62] == 0u8)
+        & (key[63] == 34u8);
+    if !ok {
+        *d = [0u8; 48];
+        return false;
+    }
+    d.copy_from_slice(key.split_at(7).1.split_at(48).0);
+    true
+}
+
+/// The public key 04 ‖ x ‖ y of the ECPrivateKey `key`: false, with 97 zeros, if `key` is not
+/// one, or if its d is not in [1, n − 1].
+pub fn public_key(key: &[u8; 64], public: &mut [u8; 97]) -> bool
+    ensures value {
+        elim (specs.ecdsa_public_value key.now) [
+          none ↦ (result ≡ false) × (public.new ≡ replicate 97 0)
+        | some q ↦ (result ≡ true) × (public.new ≡ q)
+        ]
+    }
+    ensures twin {
+        RcbLaws → elim (specs.ecdsa_public_twin key.now) [
+          none ↦ (result ≡ false) × (public.new ≡ replicate 97 0)
+        | some q ↦ (result ≡ true) × (public.new ≡ q)
+        ]
+    }
+{
+    let mut d = [0u8; 48];
+    if !scalar(key, &mut d) {
+        *public = [0u8; 97];
+        return false;
+    }
+    p384::public_key(&d, public)
+}
+
+/// The DER signature (RFC 3279 §2.2.3) of `message`, with SHA-384, under the ECPrivateKey
+/// `key`, into the first `result` octets of `der`, the rest zero; 0, with 104 zeros, if `key`
+/// is not an ECPrivateKey, if its d is not in [1, n − 1], or if ECDSA fails.
+pub fn sign(key: &[u8; 64], message: &[u8], der: &mut [u8; 104]) -> usize
+    ensures value {
+        elim (specs.ecdsa_sign_value key.now message.now) [
+          none ↦ (result ≡ 0) × (der.new ≡ replicate 104 0)
+        | some t ↦ (result ≡ length t) × (der.new ≡ t ++ replicate (104 - length t) 0) × (length t ≤ 104)
+        ]
+    }
+    ensures twin {
+        RcbLaws → elim (specs.ecdsa_sign_twin key.now message.now) [
+          none ↦ (result ≡ 0) × (der.new ≡ replicate 104 0)
+        | some t ↦ (result ≡ length t) × (der.new ≡ t ++ replicate (104 - length t) 0) × (length t ≤ 104)
+        ]
+    }
+{
+    let mut d = [0u8; 48];
+    if !scalar(key, &mut d) {
+        *der = [0u8; 104];
+        return 0;
+    }
+    let mut raw = [0u8; 96];
+    if !p384::ecdsa::sign(&d, message, &mut raw) {
+        *der = [0u8; 104];
+        return 0;
+    }
+    p384::ecdsa::signature_to_der(&raw, der)
+}
+
+/// Whether `der` is the DER encoding of a valid signature of `message` under the public key
+/// 04 ‖ x ‖ y: decoded strictly, so BER's other forms are rejected.
+pub fn verify(public: &[u8; 97], message: &[u8], der: &[u8]) -> bool
+    ensures value { result ≡ verify_der_rcb public.now message.now der.now }
+    ensures twin { RcbLaws → result ≡ ecdsa.verify_der public.now message.now der.now }
+{
+    p384::ecdsa::verify_der(public, message, der)
+}

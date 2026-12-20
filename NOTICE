@@ -1,9 +1,10 @@
 rattle-composite-mldsa
 Copyright (c) 2026 Mike Kelly. MIT License: LICENSE
 
-It builds on rattle-mldsa (ML-DSA, ported from Cryspen's libcrux-ml-dsa), rattle-ed448 (Ed448)
-and rattle-sha3 (SHA-3 and SHAKE, ported from Microsoft SymCrypt), which Bazel fetches; their
-own NOTICE files list their sources and licences. It includes material from the following
+It builds on rattle-mldsa (ML-DSA, ported from Cryspen's libcrux-ml-dsa), rattle-ed448 (Ed448),
+rattle-p384 (P-384 and ECDSA, with arithmetic from fiat-crypto), rattle-sha2 (SHA-2 and HMAC,
+ported from HACL* as libcrux ships them) and rattle-sha3 (SHA-3 and SHAKE, ported from Microsoft
+SymCrypt), which Bazel fetches; their own NOTICE files list their sources and licences. It includes material from the following
 projects, under their own licences.
 
 Rattle

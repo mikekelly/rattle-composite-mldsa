@@ -2,8 +2,13 @@
 //! algorithm, so that a signature is valid only if both components are.
 //!
 //! - `mldsa87_ed448`: id-MLDSA87-Ed448-SHAKE256 (ML-DSA-87 and Ed448, PH = SHAKE256/64).
+//! - `mldsa65_ecdsa_p384`, `mldsa87_ecdsa_p384`: id-MLDSA65-ECDSA-P384-SHA512 and
+//!   id-MLDSA87-ECDSA-P384-SHA512 (ML-DSA-65 or ML-DSA-87, and ECDSA on P-384 with SHA-384,
+//!   PH = SHA-512).
 //! - `combiner`, private to the crate: what the composite algorithms share, the message
 //!   representative M' = Prefix ‖ Label ‖ len(ctx) ‖ ctx ‖ PH(M) (RFC 10073 §2.2).
+//! - `ecdsa_p384`, private to the crate: the ECDSA algorithms' traditional half, with the
+//!   private key's encoding (RFC 5915's ECPrivateKey).
 //!
 //! The API is deterministic: the caller supplies the randomness, the private key's bytes and
 //! ML-DSA's signing randomness rnd. Each of an algorithm's three entry points calls ML-DSA,
@@ -12,12 +17,16 @@
 //! whose contract says exactly what it writes in terms of those values; the public contracts
 //! quantify over ML-DSA's outputs. The traditional component's part is stated twice: by its library's
 //! specification of its code, unconditionally, and by its twin, given that library's
-//! hypotheses (for Ed448, rattle-ed448's `EdwardsLaws`, which it does not prove).
+//! hypotheses (for Ed448, rattle-ed448's `EdwardsLaws`; for ECDSA, rattle-p384's `RcbLaws`;
+//! neither proved there).
 
 #![targets("x86_64-linux")]
 #![total]
 
 mod combiner;
+mod ecdsa_p384;
+pub mod mldsa65_ecdsa_p384;
+pub mod mldsa87_ecdsa_p384;
 pub mod mldsa87_ed448;
 
 /// How a signing ended. Every outcome but `Signed` leaves the signature all zero.

@@ -18,6 +18,8 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 ALG = "composite_mldsa/src/mldsa87_ed448.rt"
 COMBINER = "composite_mldsa/src/combiner.rt"
 CLI = "cli/src/main.rt"
+EC = "composite_mldsa/src/ecdsa_p384.rt"
+P65 = "composite_mldsa/src/mldsa65_ecdsa_p384.rt"
 
 BUGS = {
     1: ("The Label's last octet changed (\"...SHAKE257\")",
@@ -47,6 +49,15 @@ BUGS = {
     9: ("`sign` refusing a context of 255 octets",
         [(ALG, "    if context.len() > 255 {\n        *signature = [0u8; 4741];",
                "    if context.len() > 254 {\n        *signature = [0u8; 4741];")]),
+    10: ("The ECPrivateKey's last octet not checked",
+         [(EC, "        & (key[63] == 34u8);", ";")]),
+    11: ("ECDSA given M' without its Prefix",
+         [(EC, "    if !p384::ecdsa::sign(&d, message, &mut raw) {",
+               "    if !p384::ecdsa::sign(&d, message.split_at(32).1, &mut raw) {")]),
+    12: ("ML-DSA-65's composite always 104 octets after ML-DSA's signature, whatever the DER's length",
+         [(P65, "    *signature_length = 3309 + der_length;", "    *signature_length = 3309 + 104;")]),
+    13: ("ML-DSA-65's `verify` without its check that the signature has at least 3309 octets",
+         [(P65, "    if signature.len() < 3309 {\n        return false;\n    }\n", "")]),
 }
 
 

@@ -82,3 +82,48 @@ class Checks:
         verdict = "all passed" if not self.failures else f"{len(self.failures)} failed"
         print(f"{summary}: {self.count} checks, {verdict}")
         raise SystemExit(1 if self.failures else 0)
+
+
+# The ECDSA-P384 algorithms (RFC 10073 §4, §6): ML-DSA-65 or ML-DSA-87, and ECDSA on P-384 with
+# SHA-384, with PH = SHA-512. tradSK is RFC 5915's ECPrivateKey of d, without the public key.
+EC_HEAD = bytes.fromhex("303e0201010430")
+EC_TAIL = bytes.fromhex("a00706052b81040022")
+P384_N = int("ffffffffffffffffffffffffffffffffffffffffffffffffc7634d81f4372ddf581a0db248b0a77aecec196accc52973", 16)
+
+
+def ec_private_key(d):
+    """RFC 5915's ECPrivateKey of the 48 octets d, with secp384r1's OID and no public key."""
+    return EC_HEAD + d + EC_TAIL
+
+
+class EcAlg:
+    """One of the two ECDSA-P384 composite algorithms, and its requests."""
+
+    def __init__(self, name, mldsa, label, mldsa_pk, mldsa_sig):
+        self.name, self.mldsa, self.label = name, mldsa, label
+        self.mldsa_pk, self.mldsa_sig = mldsa_pk, mldsa_sig
+        self.pk, self.sk, self.max_sig = mldsa_pk + 97, 32 + 64, mldsa_sig + 104
+
+    def representative(self, message, ctx, label=None, prefix=PREFIX, ph=None):
+        """M' = Prefix ‖ Label ‖ len(ctx) ‖ ctx ‖ SHA-512(M), by Python's hashlib."""
+        if len(ctx) > 255:
+            raise ValueError(f"a context of {len(ctx)} bytes has no M'")
+        ph = hashlib.sha512(message).digest() if ph is None else ph
+        return prefix + (self.label if label is None else label) + bytes([len(ctx)]) + ctx + ph
+
+    def public(self, sk):
+        return f"public {self.name} {sk.hex()}"
+
+    def sign(self, sk, rnd, message, ctx):
+        return f"sign {self.name} {sk.hex()} {rnd.hex()} {field(message)} {field(ctx)}"
+
+    def verify(self, pk, message, ctx, sig):
+        return f"verify {self.name} {field(pk)} {field(message)} {field(ctx)} {field(sig)}"
+
+    def privatekey(self, seed, d):
+        return f"privatekey {self.name} {seed.hex()} {d.hex()}"
+
+
+P65 = EcAlg("mldsa65-ecdsa-p384", "ML-DSA-65", b"COMPSIG-MLDSA65-ECDSA-P384-SHA512", 1952, 3309)
+P87 = EcAlg("mldsa87-ecdsa-p384", "ML-DSA-87", b"COMPSIG-MLDSA87-ECDSA-P384-SHA512", 2592, 4627)
+EC_ALGS = (P65, P87)

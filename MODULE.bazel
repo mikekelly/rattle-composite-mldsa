@@ -16,7 +16,7 @@ local_path_override(
 
 # The components, from GitHub at pinned commits. A root module's overrides decide the version
 # of each module for the whole graph: rattle-ed448 pins this rattle-sha3 too, and rattle-mldsa
-# pins an older one (4a6ba8d) and builds with this one.
+# pins an older one (4a6ba8d) and builds with this one; rattle-p384 pins this rattle-sha2.
 bazel_dep(name = "rattle_mldsa")
 git_override(
     module_name = "rattle_mldsa",
@@ -36,6 +36,22 @@ git_override(
     module_name = "rattle_sha3",
     commit = "74185faa48d67e42f3b32d1404e2fdb7fa183626",
     remote = "https://github.com/mikekelly/rattle-sha3.git",
+)
+
+# P-384 and its ECDSA with SHA-384, for the two ECDSA-P384 algorithms.
+bazel_dep(name = "rattle_p384")
+git_override(
+    module_name = "rattle_p384",
+    commit = "17df049f718de2033c0fbdf24a282bbfbac42d00",
+    remote = "https://github.com/mikekelly/rattle-p384.git",
+)
+
+# SHA-512, the ECDSA-P384 algorithms' PH, and the SHA-384 and HMAC under rattle-p384's ECDSA.
+bazel_dep(name = "rattle_sha2")
+git_override(
+    module_name = "rattle_sha2",
+    commit = "c8a2f372bf1d2ef11ce38808f30d88265876072d",
+    remote = "https://github.com/mikekelly/rattle-sha2.git",
 )
 
 bazel_dep(name = "rules_rust", version = "0.74.0")

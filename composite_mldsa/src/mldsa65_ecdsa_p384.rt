@@ -1,0 +1,286 @@
+//! id-MLDSA65-ECDSA-P384-SHA512 (RFC 10073 §6, OID 1.3.6.1.5.5.7.6.46): ML-DSA-65 and ECDSA
+//! on P-384 with SHA-384, with PH = SHA-512.
+//!
+//! - `private_key(seed, d, private_key)`: the private key mldsaSeed ‖ tradSK (32 + 64 octets),
+//!   tradSK the ECPrivateKey of d (§4.2).
+//! - `public_key(private_key, public)`: the public key mldsaPK ‖ tradPK (1952 + 97 octets).
+//! - `sign(private_key, message, context, randomness, signature, signature_length)`: the
+//!   signature mldsaSig ‖ tradSig, 3309 octets and ECDSA's DER signature, at most 104 octets,
+//!   into the first `signature_length` octets of a buffer of 3413.
+//! - `verify(public, message, context, signature)`: true exactly when the context is at most
+//!   255 octets and both components verify.
+//!
+//! Both components sign M' = Prefix ‖ Label ‖ len(ctx) ‖ ctx ‖ SHA-512(M): ML-DSA-65 with the
+//! Label as its context, and ECDSA with SHA-384 (§3.2).
+
+use crate::combiner;
+use crate::ecdsa_p384;
+use crate::SignOutcome;
+
+ghost { use Rattle.p384spec.specs.Ecdsa as ecdsa };
+ghost { from Rattle.p384.specs.Ecdsa use verify_der_rcb };
+ghost { from Rattle.p384.specs.Lemmas.Twin use RcbLaws };
+ghost { from native.List use drop, replicate, take };
+ghost { from std.Option use none, some };
+
+/// Label (§6): the ASCII octets of "COMPSIG-MLDSA65-ECDSA-P384-SHA512".
+pub const LABEL: [u8; 33] = [
+    67, 79, 77, 80, 83, 73, 71, 45, 77, 76, 68, 83, 65, 54, 53, 45, 69, 67, 68, 83, 65, 45, 80, 51,
+    56, 52, 45, 83, 72, 65, 53, 49, 50,
+];
+
+/// The sizes (§4, Appendix A): the public key, the private key, and the longest signature.
+pub const PUBLIC_KEY_SIZE: usize = 2049;
+pub const PRIVATE_KEY_SIZE: usize = 96;
+pub const MAX_SIGNATURE_SIZE: usize = 3413;
+
+/// The ML-DSA seed: the private key's first 32 octets (§4.2).
+fn mldsa_seed(private_key: &[u8; 96]) -> [u8; 32]
+    ensures { result ≡ take 32 private_key.now }
+{
+    let mut seed = [0u8; 32];
+    seed.copy_from_slice(private_key.split_at(32).0);
+    seed
+}
+
+/// tradSK: the private key's last 64 octets (§4.2).
+fn ecdsa_private(private_key: &[u8; 96]) -> [u8; 64]
+    ensures { result ≡ drop 32 private_key.now }
+{
+    let mut key = [0u8; 64];
+    key.copy_from_slice(private_key.split_at(32).1);
+    key
+}
+
+/// ML-DSA's verification key: the public key's first 1952 octets (§4.1).
+fn mldsa_public(public: &[u8; 2049]) -> [u8; 1952]
+    ensures { result ≡ take 1952 public.now }
+{
+    let mut vk = [0u8; 1952];
+    vk.copy_from_slice(public.split_at(1952).0);
+    vk
+}
+
+/// ECDSA's public key: the public key's last 97 octets (§4.1).
+fn ecdsa_public(public: &[u8; 2049]) -> [u8; 97]
+    ensures { result ≡ drop 1952 public.now }
+{
+    let mut q = [0u8; 97];
+    q.copy_from_slice(public.split_at(1952).1);
+    q
+}
+
+/// ML-DSA's signature: the signature's first 3309 octets (§4.3).
+fn mldsa_signature(signature: &[u8]) -> [u8; 3309]
+    requires { 3309 ≤ length signature.now }
+    ensures { result ≡ take 3309 signature.now }
+{
+    let mut mldsa_sig = [0u8; 3309];
+    mldsa_sig.copy_from_slice(signature.split_at(3309).0);
+    mldsa_sig
+}
+
+/// M' = Prefix ‖ Label ‖ len(ctx) ‖ ctx ‖ SHA-512(M) (§2.2, §6), for a context of at most 255
+/// octets.
+fn representative(message: &[u8], context: &[u8]) -> Vec<u8>
+    requires { length context.now ≤ 255 }
+    ensures { result ≡ specs.mprime_mldsa65_ecdsa_p384 context.now message.now }
+{
+    let mut ph = [0u8; 64];
+    sha2::sha512(message, &mut ph);
+    combiner::message_representative(&LABEL, context, &ph)
+}
+
+/// public = vk ‖ ECDSA's public key of tradSK; false, with zeros, if tradSK is refused.
+fn assemble_public_key(vk: &[u8; 1952], private_key: &[u8; 96], public: &mut [u8; 2049]) -> bool
+    ensures value {
+        elim (specs.ecdsa_public_value (drop 32 private_key.now)) [
+          none ↦ (result ≡ false) × (public.new ≡ replicate 2049 0)
+        | some q ↦ (result ≡ true) × (public.new ≡ vk.now ++ q)
+        ]
+    }
+    ensures twin {
+        RcbLaws → elim (specs.ecdsa_public_twin (drop 32 private_key.now)) [
+          none ↦ (result ≡ false) × (public.new ≡ replicate 2049 0)
+        | some q ↦ (result ≡ true) × (public.new ≡ vk.now ++ q)
+        ]
+    }
+{
+    let key = ecdsa_private(private_key);
+    let mut q = [0u8; 97];
+    if !ecdsa_p384::public_key(&key, &mut q) {
+        *public = [0u8; 2049];
+        return false;
+    }
+    let (front, back) = public.split_at_mut(1952);
+    front.copy_from_slice(vk);
+    back.copy_from_slice(&q);
+    true
+}
+
+/// The outcome, the signature and its length, given what ML-DSA gave for M' (`mldsa_ok`,
+/// `mldsa_sig`): ECDSA signs M' with SHA-384 under tradSK, and its signature is DER.
+fn assemble_signature(mldsa_ok: bool, mldsa_sig: &[u8; 3309], private_key: &[u8; 96], mprime: &[u8], signature: &mut [u8; 3413], signature_length: &mut usize) -> SignOutcome
+    ensures value {
+        (result, signature.new, signature_length.new)
+        ≡ specs.signed_der 3413 mldsa_ok mldsa_sig.now (specs.ecdsa_sign_value (drop 32 private_key.now) mprime.now)
+    }
+    ensures twin {
+        RcbLaws → (result, signature.new, signature_length.new)
+        ≡ specs.signed_der 3413 mldsa_ok mldsa_sig.now (specs.ecdsa_sign_twin (drop 32 private_key.now) mprime.now)
+    }
+{
+    let key = ecdsa_private(private_key);
+    let mut der = [0u8; 104];
+    let der_length = ecdsa_p384::sign(&key, mprime, &mut der);
+    if !mldsa_ok {
+        *signature = [0u8; 3413];
+        *signature_length = 0;
+        return SignOutcome::MldsaFailed;
+    }
+    if der_length == 0 {
+        *signature = [0u8; 3413];
+        *signature_length = 0;
+        return SignOutcome::TraditionalFailed;
+    }
+    let (front, back) = signature.split_at_mut(3309);
+    front.copy_from_slice(mldsa_sig);
+    back.copy_from_slice(&der);
+    *signature_length = 3309 + der_length;
+    SignOutcome::Signed
+}
+
+/// Whether the signature is valid, given ML-DSA's verdict on M' (`mldsa_ok`): ECDSA verifies
+/// the signature's octets after the first 3309, as DER, on M' with SHA-384 and the public
+/// key's last 97 octets.
+fn assemble_verdict(mldsa_ok: bool, public: &[u8; 2049], mprime: &[u8], signature: &[u8]) -> bool
+    requires { 3309 ≤ length signature.now }
+    ensures value {
+        result ≡ (mldsa_ok && verify_der_rcb (drop 1952 public.now) mprime.now (drop 3309 signature.now))
+    }
+    ensures twin {
+        RcbLaws →
+        result ≡ (mldsa_ok && ecdsa.verify_der (drop 1952 public.now) mprime.now (drop 3309 signature.now))
+    }
+{
+    let q = ecdsa_public(public);
+    let ecdsa_ok = ecdsa_p384::verify(&q, mprime, signature.split_at(3309).1);
+    mldsa_ok & ecdsa_ok
+}
+
+/// The private key mldsaSeed ‖ tradSK (§4.2) of the ML-DSA seed and the ECDSA private key whose
+/// 48 octets, big-endian, are `d`.
+pub fn private_key(seed: &[u8; 32], d: &[u8; 48], private_key: &mut [u8; 96])
+    ensures { private_key.new ≡ seed.now ++ specs.ec_private_key d.now }
+{
+    let mut key = [0u8; 64];
+    ecdsa_p384::encode(d, &mut key);
+    let (front, back) = private_key.split_at_mut(32);
+    front.copy_from_slice(seed);
+    back.copy_from_slice(&key);
+}
+
+/// The public key (§3.1, §4.1) of the private key mldsaSeed ‖ tradSK (§4.2): ML-DSA-65's
+/// verification key from the seed (FIPS 204's ML-DSA.KeyGen_internal), then ECDSA's public
+/// key. False, with zeros, if tradSK is not the ECPrivateKey of a d in [1, n − 1].
+#[partial]
+#[never_panics]
+pub fn public_key(private_key: &[u8; 96], public: &mut [u8; 2049]) -> bool
+    ensures value {
+        (vk : List ℕ) × (length vk ≡ 1952)
+        × elim (specs.ecdsa_public_value (drop 32 private_key.now)) [
+            none ↦ (result ≡ false) × (public.new ≡ replicate 2049 0)
+          | some q ↦ (result ≡ true) × (public.new ≡ vk ++ q)
+          ]
+    }
+    ensures twin {
+        RcbLaws →
+        (vk : List ℕ) × (length vk ≡ 1952)
+        × elim (specs.ecdsa_public_twin (drop 32 private_key.now)) [
+            none ↦ (result ≡ false) × (public.new ≡ replicate 2049 0)
+          | some q ↦ (result ≡ true) × (public.new ≡ vk ++ q)
+          ]
+    }
+{
+    let seed = mldsa_seed(private_key);
+    let mut signing_key = [0u8; 4032];
+    let mut vk = [0u8; 1952];
+    mldsa::ml_dsa_65::generate_key_pair(seed, &mut signing_key, &mut vk);
+    assemble_public_key(&vk, private_key, public)
+}
+
+/// The signature (§3.2, §4.3) of `message` with the application `context` under
+/// `private_key`, into the first `signature_length` octets of `signature`, the rest zero:
+/// `ContextTooLong` if the context is longer than 255 octets; otherwise both components sign
+/// M', ML-DSA-65 from the seed with `randomness` as rnd and the Label as its context, and
+/// ECDSA with SHA-384 and RFC 6979's deterministic k. Every outcome but `Signed` leaves the
+/// buffer all zero and the length 0.
+#[partial]
+#[never_panics]
+pub fn sign(private_key: &[u8; 96], message: &[u8], context: &[u8], randomness: [u8; 32], signature: &mut [u8; 3413], signature_length: &mut usize) -> SignOutcome
+    ensures value {
+        (mldsa_ok : Bool) × (mldsa_sig : List ℕ) × (length mldsa_sig ≡ 3309)
+        × ((result, signature.new, signature_length.new)
+            ≡ specs.sign_outcome_der 3413 context.now mldsa_ok mldsa_sig
+                (specs.ecdsa_sign_value (drop 32 private_key.now) (specs.mprime_mldsa65_ecdsa_p384 context.now message.now)))
+    }
+    ensures twin {
+        RcbLaws →
+        (mldsa_ok : Bool) × (mldsa_sig : List ℕ) × (length mldsa_sig ≡ 3309)
+        × ((result, signature.new, signature_length.new)
+            ≡ specs.sign_outcome_der 3413 context.now mldsa_ok mldsa_sig
+                (specs.ecdsa_sign_twin (drop 32 private_key.now) (specs.mprime_mldsa65_ecdsa_p384 context.now message.now)))
+    }
+{
+    if context.len() > 255 {
+        *signature = [0u8; 3413];
+        *signature_length = 0;
+        return SignOutcome::ContextTooLong;
+    }
+    let mprime = representative(message, context);
+    let seed = mldsa_seed(private_key);
+    let mut mldsa_sig = [0u8; 3309];
+    let mldsa_ok = match mldsa::ml_dsa_65::sign_from_seed(seed, mprime.as_slice(), &LABEL, randomness, &mut mldsa_sig) {
+        Ok(()) => true,
+        Err(_) => false,
+    };
+    assemble_signature(mldsa_ok, &mldsa_sig, private_key, mprime.as_slice(), signature, signature_length)
+}
+
+/// Whether `signature` is valid for `message` with the application `context` under `public`
+/// (§3.3): false if the context is longer than 255 octets or the signature shorter than 3309;
+/// otherwise true exactly when ML-DSA-65 verifies the first 3309 octets on M' with the first
+/// 1952 of the key and the Label as its context, and ECDSA the rest, as DER, with SHA-384 and
+/// the last 97.
+#[partial]
+#[never_panics]
+pub fn verify(public: &[u8; 2049], message: &[u8], context: &[u8], signature: &[u8]) -> bool
+    ensures value {
+        (mldsa_ok : Bool)
+        × (result ≡ specs.verify_outcome_der context.now 3309 signature.now mldsa_ok
+            (verify_der_rcb (drop 1952 public.now) (specs.mprime_mldsa65_ecdsa_p384 context.now message.now)
+                (drop 3309 signature.now)))
+    }
+    ensures twin {
+        RcbLaws →
+        (mldsa_ok : Bool)
+        × (result ≡ specs.verify_outcome_der context.now 3309 signature.now mldsa_ok
+            (ecdsa.verify_der (drop 1952 public.now) (specs.mprime_mldsa65_ecdsa_p384 context.now message.now)
+                (drop 3309 signature.now)))
+    }
+{
+    if context.len() > 255 {
+        return false;
+    }
+    if signature.len() < 3309 {
+        return false;
+    }
+    let mprime = representative(message, context);
+    let vk = mldsa_public(public);
+    let mldsa_sig = mldsa_signature(signature);
+    let mldsa_ok = match mldsa::ml_dsa_65::verify(&vk, mprime.as_slice(), &LABEL, &mldsa_sig) {
+        Ok(()) => true,
+        Err(_) => false,
+    };
+    assemble_verdict(mldsa_ok, public, mprime.as_slice(), signature)
+}

@@ -4,17 +4,24 @@
 //! panic. That it answers a malformed line with exit status 2, and everything it prints, are
 //! not proved: the tests check them.
 //!
-//! Each line of input is one request, and gets one line of output. ALG names the algorithm;
-//! for now only `mldsa87-ed448` (id-MLDSA87-Ed448-SHAKE256).
-//! - `public ALG SK`: SK is the private key, mldsaSeed ‖ edSK (89 bytes). Prints the public key
-//!   (2649 bytes), from `mldsa87_ed448::public_key`.
+//! Each line of input is one request, and gets one line of output. ALG names the algorithm:
+//! `mldsa87-ed448` (id-MLDSA87-Ed448-SHAKE256), `mldsa65-ecdsa-p384`
+//! (id-MLDSA65-ECDSA-P384-SHA512) or `mldsa87-ecdsa-p384` (id-MLDSA87-ECDSA-P384-SHA512).
+//! - `public ALG SK`: SK is the private key, mldsaSeed ‖ tradSK (89 bytes for Ed448, 96 for
+//!   ECDSA). Prints the public key, from the algorithm's `public_key`, or, for ECDSA,
+//!   `invalid-private-key` if tradSK is refused.
 //! - `sign ALG SK RND MSG CTX`: RND is ML-DSA's signing randomness (32 bytes), MSG the message
-//!   and CTX the application context (any number of bytes). Prints the signature (4741 bytes),
-//!   or the outcome `context-too-long`, `mldsa-failed` or `traditional-failed`, from
-//!   `mldsa87_ed448::sign`.
-//! - `verify ALG PK MSG CTX SIG`: prints `valid` or `invalid`, from `mldsa87_ed448::verify`. A
-//!   PK or SIG of another length than 2649 or 4741 bytes is answered `invalid` without a call,
-//!   as RFC 10073 §3.3 step 2 has it for a key or signature that does not deserialize.
+//!   and CTX the application context (any number of bytes). Prints the signature (4741 bytes
+//!   for Ed448; for ECDSA, ML-DSA's signature and a DER signature, of variable length), or the
+//!   outcome `context-too-long`, `mldsa-failed` or `traditional-failed`, from its `sign`.
+//! - `verify ALG PK MSG CTX SIG`: prints `valid` or `invalid`, from its `verify`. A PK of
+//!   another length than the algorithm's, or, for Ed448, a SIG of another length than 4741
+//!   bytes, is answered `invalid` without a call, as RFC 10073 §3.3 step 2 has it for a key or
+//!   signature that does not deserialize; an ECDSA algorithm's `verify` takes a SIG of any
+//!   length.
+//! - `privatekey ALG SEED D`, for the ECDSA algorithms: SEED is ML-DSA's seed (32 bytes) and D
+//!   the ECDSA private key (48 bytes). Prints the private key mldsaSeed ‖ ECPrivateKey(D), from
+//!   the algorithm's `private_key`.
 //!
 //! Byte strings are in hex, read in either case and printed in lower case; MSG, CTX, PK and
 //! SIG are `-` for no bytes, and no field may be empty. Fields are split by single spaces.
@@ -25,6 +32,8 @@
 #![targets("x86_64-linux")]
 #![never_panics]
 
+use composite_mldsa::mldsa65_ecdsa_p384;
+use composite_mldsa::mldsa87_ecdsa_p384;
 use composite_mldsa::mldsa87_ed448;
 use composite_mldsa::SignOutcome;
 
@@ -150,6 +159,14 @@ fn sign_failure(outcome: SignOutcome) -> Vec<u8> {
     out
 }
 
+/// A word, and a newline.
+fn word_line(word: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    out.extend_from_slice(word);
+    out.push(b'\n');
+    out
+}
+
 /// The line for a verdict.
 fn verdict(valid: bool) -> Vec<u8> {
     let mut out = Vec::new();
@@ -198,6 +215,108 @@ fn verify(pk: &[u8], msg: &[u8], ctx: &[u8], sig: &[u8]) -> Option<Vec<u8>> {
     Some(verdict(mldsa87_ed448::verify(&pk_array, msg.as_slice(), ctx.as_slice(), &sig_array)))
 }
 
+/// `public mldsa65-ecdsa-p384 SK`
+fn public_65_p384(sk: &[u8]) -> Option<Vec<u8>> {
+    let sk = text::unhex_array::<96>(sk)?;
+    let mut pk = [0u8; 2049];
+    if mldsa65_ecdsa_p384::public_key(&sk, &mut pk) {
+        Some(text::hex_line(&pk))
+    } else {
+        Some(word_line(b"invalid-private-key"))
+    }
+}
+
+/// `sign mldsa65-ecdsa-p384 SK RND MSG CTX`
+fn sign_65_p384(sk: &[u8], rnd: &[u8], msg: &[u8], ctx: &[u8]) -> Option<Vec<u8>> {
+    let sk = text::unhex_array::<96>(sk)?;
+    let rnd = text::unhex_array::<32>(rnd)?;
+    let msg = text::unhex_or_empty(msg)?;
+    let ctx = text::unhex_or_empty(ctx)?;
+    let mut sig = [0u8; 3413];
+    let mut len = 0usize;
+    match mldsa65_ecdsa_p384::sign(&sk, msg.as_slice(), ctx.as_slice(), rnd, &mut sig, &mut len) {
+        SignOutcome::Signed => match sig.get(..len) {
+            Some(bytes) => Some(text::hex_line(bytes)),
+            None => None,
+        },
+        outcome => Some(sign_failure(outcome)),
+    }
+}
+
+/// `verify mldsa65-ecdsa-p384 PK MSG CTX SIG`
+fn verify_65_p384(pk: &[u8], msg: &[u8], ctx: &[u8], sig: &[u8]) -> Option<Vec<u8>> {
+    let pk = text::unhex_or_empty(pk)?;
+    let msg = text::unhex_or_empty(msg)?;
+    let ctx = text::unhex_or_empty(ctx)?;
+    let sig = text::unhex_or_empty(sig)?;
+    if pk.len() != 2049 {
+        return Some(verdict(false));
+    }
+    let mut pk_array = [0u8; 2049];
+    pk_array.copy_from_slice(pk.as_slice());
+    Some(verdict(mldsa65_ecdsa_p384::verify(&pk_array, msg.as_slice(), ctx.as_slice(), sig.as_slice())))
+}
+
+/// `privatekey mldsa65-ecdsa-p384 SEED D`
+fn private_65_p384(seed: &[u8], d: &[u8]) -> Option<Vec<u8>> {
+    let seed = text::unhex_array::<32>(seed)?;
+    let d = text::unhex_array::<48>(d)?;
+    let mut sk = [0u8; 96];
+    mldsa65_ecdsa_p384::private_key(&seed, &d, &mut sk);
+    Some(text::hex_line(&sk))
+}
+
+/// `public mldsa87-ecdsa-p384 SK`
+fn public_87_p384(sk: &[u8]) -> Option<Vec<u8>> {
+    let sk = text::unhex_array::<96>(sk)?;
+    let mut pk = [0u8; 2689];
+    if mldsa87_ecdsa_p384::public_key(&sk, &mut pk) {
+        Some(text::hex_line(&pk))
+    } else {
+        Some(word_line(b"invalid-private-key"))
+    }
+}
+
+/// `sign mldsa87-ecdsa-p384 SK RND MSG CTX`
+fn sign_87_p384(sk: &[u8], rnd: &[u8], msg: &[u8], ctx: &[u8]) -> Option<Vec<u8>> {
+    let sk = text::unhex_array::<96>(sk)?;
+    let rnd = text::unhex_array::<32>(rnd)?;
+    let msg = text::unhex_or_empty(msg)?;
+    let ctx = text::unhex_or_empty(ctx)?;
+    let mut sig = [0u8; 4731];
+    let mut len = 0usize;
+    match mldsa87_ecdsa_p384::sign(&sk, msg.as_slice(), ctx.as_slice(), rnd, &mut sig, &mut len) {
+        SignOutcome::Signed => match sig.get(..len) {
+            Some(bytes) => Some(text::hex_line(bytes)),
+            None => None,
+        },
+        outcome => Some(sign_failure(outcome)),
+    }
+}
+
+/// `verify mldsa87-ecdsa-p384 PK MSG CTX SIG`
+fn verify_87_p384(pk: &[u8], msg: &[u8], ctx: &[u8], sig: &[u8]) -> Option<Vec<u8>> {
+    let pk = text::unhex_or_empty(pk)?;
+    let msg = text::unhex_or_empty(msg)?;
+    let ctx = text::unhex_or_empty(ctx)?;
+    let sig = text::unhex_or_empty(sig)?;
+    if pk.len() != 2689 {
+        return Some(verdict(false));
+    }
+    let mut pk_array = [0u8; 2689];
+    pk_array.copy_from_slice(pk.as_slice());
+    Some(verdict(mldsa87_ecdsa_p384::verify(&pk_array, msg.as_slice(), ctx.as_slice(), sig.as_slice())))
+}
+
+/// `privatekey mldsa87-ecdsa-p384 SEED D`
+fn private_87_p384(seed: &[u8], d: &[u8]) -> Option<Vec<u8>> {
+    let seed = text::unhex_array::<32>(seed)?;
+    let d = text::unhex_array::<48>(d)?;
+    let mut sk = [0u8; 96];
+    mldsa87_ecdsa_p384::private_key(&seed, &d, &mut sk);
+    Some(text::hex_line(&sk))
+}
+
 /// The line to print for one line of input, or None if it is malformed.
 fn answer(line: &[u8]) -> Option<Vec<u8>> {
     let mut text = line;
@@ -208,17 +327,53 @@ fn answer(line: &[u8]) -> Option<Vec<u8>> {
         return Some(Vec::new());
     }
     let fields = text::split(text, b' ');
-    if fields.len() < 2 || !text::same(fields[1].as_slice(), b"mldsa87-ed448") {
+    if fields.len() < 2 {
         return None;
     }
-    if fields.len() == 3 && text::same(fields[0].as_slice(), b"public") {
-        return public(fields[2].as_slice());
+    let word = fields[0].as_slice();
+    let alg = fields[1].as_slice();
+    let n = fields.len();
+    if text::same(alg, b"mldsa87-ed448") {
+        if n == 3 && text::same(word, b"public") {
+            return public(fields[2].as_slice());
+        }
+        if n == 6 && text::same(word, b"sign") {
+            return sign(fields[2].as_slice(), fields[3].as_slice(), fields[4].as_slice(), fields[5].as_slice());
+        }
+        if n == 6 && text::same(word, b"verify") {
+            return verify(fields[2].as_slice(), fields[3].as_slice(), fields[4].as_slice(), fields[5].as_slice());
+        }
+        return None;
     }
-    if fields.len() == 6 && text::same(fields[0].as_slice(), b"sign") {
-        return sign(fields[2].as_slice(), fields[3].as_slice(), fields[4].as_slice(), fields[5].as_slice());
+    if text::same(alg, b"mldsa65-ecdsa-p384") {
+        if n == 3 && text::same(word, b"public") {
+            return public_65_p384(fields[2].as_slice());
+        }
+        if n == 6 && text::same(word, b"sign") {
+            return sign_65_p384(fields[2].as_slice(), fields[3].as_slice(), fields[4].as_slice(), fields[5].as_slice());
+        }
+        if n == 6 && text::same(word, b"verify") {
+            return verify_65_p384(fields[2].as_slice(), fields[3].as_slice(), fields[4].as_slice(), fields[5].as_slice());
+        }
+        if n == 4 && text::same(word, b"privatekey") {
+            return private_65_p384(fields[2].as_slice(), fields[3].as_slice());
+        }
+        return None;
     }
-    if fields.len() == 6 && text::same(fields[0].as_slice(), b"verify") {
-        return verify(fields[2].as_slice(), fields[3].as_slice(), fields[4].as_slice(), fields[5].as_slice());
+    if text::same(alg, b"mldsa87-ecdsa-p384") {
+        if n == 3 && text::same(word, b"public") {
+            return public_87_p384(fields[2].as_slice());
+        }
+        if n == 6 && text::same(word, b"sign") {
+            return sign_87_p384(fields[2].as_slice(), fields[3].as_slice(), fields[4].as_slice(), fields[5].as_slice());
+        }
+        if n == 6 && text::same(word, b"verify") {
+            return verify_87_p384(fields[2].as_slice(), fields[3].as_slice(), fields[4].as_slice(), fields[5].as_slice());
+        }
+        if n == 4 && text::same(word, b"privatekey") {
+            return private_87_p384(fields[2].as_slice(), fields[3].as_slice());
+        }
+        return None;
     }
     None
 }

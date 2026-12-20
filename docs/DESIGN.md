@@ -1,21 +1,31 @@
 # Design: RFC 10073's composite ML-DSA, requirement by requirement
 
 This document goes through what RFC 10073 asks of an implementation of its composite
-signatures, for the one algorithm built so far, id-MLDSA87-Ed448-SHAKE256, and says how
-`composite_mldsa/` meets each requirement, and how sure that is: proved by a contract, read
-in the code (one call in each entry point), or tested. It paraphrases the RFC, with section numbers, and quotes only
+signatures, for the three algorithms built here, id-MLDSA87-Ed448-SHAKE256,
+id-MLDSA65-ECDSA-P384-SHA512 and id-MLDSA87-ECDSA-P384-SHA512, and says how `composite_mldsa/`
+meets each requirement, and how sure that is: proved by a contract, read in the code (one call
+in each entry point), or tested. It paraphrases the RFC, with section numbers, and quotes only
 short phrases. The text read is RFC 10073 as published,
 https://www.rfc-editor.org/rfc/rfc10073.txt, SHA-256
 `f3c1a1e2499eec60c54a6334281b3341307214c41938230a65dbb711dafb43c0` (`SOURCES.md`); it is
-Copyright (c) 2026 IETF Trust and the persons identified as the document authors.
+Copyright (c) 2026 IETF Trust and the persons identified as the document authors. The sections
+up to "Randomness and key reuse" are written for the Ed448 algorithm; the section on the ECDSA
+algorithms after them says what differs.
 
 The names below are those of `composite_mldsa/src/combiner.rt` (what the composite algorithms
-share, private to the crate), `composite_mldsa/src/mldsa87_ed448.rt` (the algorithm) and
-`composite_mldsa/specs/Lib.antt` (what the contracts cite, as `specs.NAME`). From rattle-ed448
-they cite `public_key_proj`, `sign_proj` and `verify_proj` (`ed448/specs/Api.antt` there), its
-specification of its code; `twin.public_key`, `twin.sign` and `twin.verify`
-(`ed448spec/specs/Ed448.antt`), its twin of RFC 8032; and its hypothesis `EdwardsLaws`
-(`ed448/lemmas/Twin.antt`). From rattle-sha3 they cite `fips.shake256`, its twin of FIPS 202.
+share, private to the crate), `composite_mldsa/src/mldsa87_ed448.rt`,
+`composite_mldsa/src/mldsa65_ecdsa_p384.rt` and `composite_mldsa/src/mldsa87_ecdsa_p384.rt`
+(the algorithms), `composite_mldsa/src/ecdsa_p384.rt` (the ECDSA half that the last two share,
+private to the crate) and `composite_mldsa/specs/Lib.antt` (what the contracts cite, as
+`specs.NAME`). From rattle-ed448 they cite `public_key_proj`, `sign_proj` and `verify_proj`
+(`ed448/specs/Api.antt` there), its specification of its code; `twin.public_key`, `twin.sign`
+and `twin.verify` (`ed448spec/specs/Ed448.antt`), its twin of RFC 8032; and its hypothesis
+`EdwardsLaws` (`ed448/lemmas/Twin.antt`). From rattle-p384 they cite `public_key_rcb`,
+`sign_rcb` and `verify_der_rcb` (`p384/specs/`), its specification of its code; `p384.public_key`,
+`ecdsa.sign`, `ecdsa.verify_der` and `ecdsa.der_of_raw` (`p384spec/specs/`), its P-384 and
+ECDSA twin; and its hypothesis `RcbLaws` (`p384/lemmas/Twin.antt`). From rattle-sha3 they cite
+`fips.shake256`, its twin of FIPS 202, and from rattle-sha2 `sha2.sha512`, its twin of HACL*'s
+specification of FIPS 180-4.
 
 ## The shape of the code
 
@@ -200,25 +210,81 @@ be enforced by a function of its inputs: the README's deployment notes state it 
 with the security considerations of §9. Like rattle-mldsa, this library is a component for
 building a module, not a module.
 
-## What remains for the ECDSA algorithms
+## The ECDSA algorithms: id-MLDSA65-ECDSA-P384-SHA512 and id-MLDSA87-ECDSA-P384-SHA512
 
-id-MLDSA65-ECDSA-P384-SHA512 and id-MLDSA87-ECDSA-P384-SHA512 (§6) use the same combiner and
-specification functions (`message_representative`, `signed`, `sign_outcome`, `verify_outcome`,
-which take the signature's size and the traditional result as parameters), with:
+They have the same shape as the Ed448 algorithm, on the same combiner, with these differences.
 
-- PH = SHA-512 (rattle-sha2's proved `sha512`), and each Label;
-- ECDSA over M' with SHA-384, from rattle-p384 when its ECDSA is published, with its contracts
-  (and its hypotheses `RcbLaws` and `GroupLaws`) in place of Ed448's;
-- an ECDSA signature that is DER (RFC 3279 §2.2.3) and so of variable length: the composite
-  signature is at most 3309 + 104 = 3413 octets for ML-DSA-65 and 4627 + 104 = 4731 for
-  ML-DSA-87 (Appendix A), and its API will take and give a length with the buffer;
-- a private key that is ECPrivateKey (RFC 5915) without the public key, which for P-384 is 64
-  octets of fixed DER around the 48-octet scalar: the code must parse and check that DER, and
-  refuse anything else, which the RFC (§4.2's note) leaves to the component;
-- a public key that is the uncompressed point, 97 octets.
+**§6: Label, PH, components.** The Labels are the 33 octets of
+"COMPSIG-MLDSA65-ECDSA-P384-SHA512" and "COMPSIG-MLDSA87-ECDSA-P384-SHA512", PH is SHA-512
+(`specs.mprime_mldsa65_ecdsa_p384 ctx m` is `message_representative label ctx (sha2.sha512 m)`,
+proved of `representative` through rattle-sha2's contract for `sha512`), the ML-DSA parameter
+sets are ML-DSA-65 and ML-DSA-87, and the traditional algorithm is ECDSA on secp384r1 with
+ecdsa-with-SHA384: ECDSA hashes M' with SHA-384 itself, inside rattle-p384.
 
-The test plan is the same: Appendix E's vectors, OpenSSL's components (its ML-DSA and its
-ECDSA with SHA-384), and the negative cases.
+**§4.1: the public key** is mldsaPK ‖ tradPK, tradPK the uncompressed X9.62 point
+04 ‖ x ‖ y, 97 octets: 1952 + 97 = 2049 and 2592 + 97 = 2689 octets (Appendix A).
+
+**§4.2: the private key** is mldsaSeed ‖ tradSK, tradSK RFC 5915's ECPrivateKey in DER with
+the namedCurve parameter and without the publicKey field. For P-384 that is one octet string of
+64: SEQUENCE (30 3E) of the version, INTEGER 1 (02 01 01), the private key as an OCTET STRING
+of 48 octets (04 30, then d, which RFC 5915 fixes at the order's length), and [0] (A0 07)
+holding secp384r1's OID, 1.3.132.0.34 (06 05 2B 81 04 00 22). So the private key is 96 octets,
+as Appendix A says. `specs.ec_private_key d` is that encoding; `private_key(seed, d, sk)` writes
+seed ‖ it (proved), and `ecdsa_p384::encode`'s contract also states the round trip,
+`ec_private_key_d (ec_private_key d) ≡ some d`.
+
+Reading tradSK is strict: `ecdsa_p384::scalar`'s contract is `specs.ec_private_key_d`, which
+gives d, the 48 octets after the first 7, exactly when all 16 other octets are those above
+(`specs.ec_private_key_ok`), and none otherwise. Since tradSK is 64 octets by its type, that is
+when it is `ec_private_key d` for some d: we read this from the definition, and test it (each
+of the 16 octets changed is refused), but do not prove it as a theorem. Every other encoding
+is refused, among them an ECPrivateKey with the publicKey field, without the parameters, or
+with long-form lengths, which cannot have 64 octets, or which the driver cannot pass. A d of 0
+or not below n is refused by rattle-p384. A refused tradSK makes `public_key` false with a
+zero public key, and `sign` `TraditionalFailed`: the RFC (§4.2's note) leaves its handling to
+the component, and we treat a key that cannot be read like one that ECDSA refuses.
+
+**§3.2: Sign.** ECDSA signs M' by FIPS 186-5 §6.4.1 with SHA-384 and RFC 6979's deterministic k
+(HMAC-SHA-384), as rattle-p384 does (its README and SPEC-REVIEW list where it departs from
+FIPS 186-5, such as taking the next candidate k on r = 0 or s = 0): RFC 10073 does not say how
+k is chosen, and a deterministic k gives exact known answers and needs no generator. The
+ECDSA signature is the DER Ecdsa-Sig-Value of RFC 3279 §2.2.3 (§4.3), of 8 to 104 octets,
+since DER drops the integers' leading zeros; so the composite signature mldsaSig ‖ DER has a
+length, at most 3309 + 104 = 3413 or 4627 + 104 = 4731 octets (Appendix A). `sign` writes it
+to the start of a buffer of that maximum, the rest zero, and the length to `signature_length`:
+`specs.signed_der` is `(Signed, msig ++ der ++ zeros, length msig + length der)`, and every
+failure leaves the buffer zero and the length 0. rattle-p384's `sign` fails, after four
+candidates for k, with a probability that its README bounds; that is `TraditionalFailed`.
+
+**§3.3: Verify** takes the signature as a slice of any length. Shorter than ML-DSA's signature,
+it does not split into the components and is invalid (step 2; `specs.verify_outcome_der`).
+Otherwise its first 3309 or 4627 octets are ML-DSA's and the rest is ECDSA's, which
+rattle-p384's `verify_der` decodes strictly: only the DER encoding of r and s, so BER's other
+forms, trailing octets, or more than 104 octets, are invalid. It validates the public key (on
+the curve, coordinates below p) before verifying. Like FIPS 186-5, it accepts (r, n − s) as
+well as (r, s): ECDSA's malleability, which RFC 10073 §9.2.2 notes passes through to the
+composite, and which the tests check.
+
+**Proofs.** The contracts have the same two levels as for Ed448: a `value` clause by
+rattle-p384's specification of its code (the complete RCB formulas in projective coordinates),
+which holds unconditionally, and a `twin` clause by its P-384 and ECDSA twin, given `RcbLaws`.
+rattle-p384 states and does not prove `RcbLaws`; reading its twin's scalar multiplication as
+SEC 1's also takes `GroupLaws`, and reading its twin as the standards takes p and n prime (for
+its inversion by Fermat's little theorem), as its README says. ML-DSA's half is existential, as
+for Ed448.
+
+**Tests.** Appendix E's two ECDSA-P384 vectors: pk from sk, `privatekey` gives sk back, s and
+sWithContext verify with their own contexts only and not over another message, and the
+driver's own signatures verify; the vectors' ECDSA halves are randomized, so only verified,
+while the driver's are the same for any rnd. OpenSSL 3.5.5's components, byte for byte:
+ML-DSA-65 or ML-DSA-87 as for Ed448, and ECDSA with SHA-384 and `nonce-type:1` (RFC 6979)
+from the ECPrivateKey; OpenSSL verifies each half, and the driver verifies a composite with
+OpenSSL's randomized ECDSA. Rejected: each half corrupted or from another message, another
+message or context, one octet more or less, ML-DSA's signature alone or shorter, the halves
+swapped, BER forms (a long-form length, a leading zero in r, other tags), and composites with
+a wrong Label or prefix, the length octet left out, PH = SHA-384, ML-DSA without the Label, or
+ECDSA with SHA-512; the boundary contexts; and refused private keys (each of the 16 fixed
+octets changed, d = 0, d = n), with d = n − 1 accepted.
 
 ## Not covered
 
