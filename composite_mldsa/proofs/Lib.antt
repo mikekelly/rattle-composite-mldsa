@@ -20,7 +20,7 @@ pub mldsa87_ed448-sign-returns-then-len-gt255 {𝓁} : mldsa87_ed448-sign-return
 mldsa87_ed448-sign-returns-then-len-gt255 known = (false, replicate 4627 0, grind lengths, grind_qf)
 
 pub mldsa87_ed448-sign-returns-then-len-gt255-clause-twin {𝓁} : mldsa87_ed448-sign-returns-then-len-gt255-clause-twin-goal {𝓁}
-mldsa87_ed448-sign-returns-then-len-gt255-clause-twin known _ _ = (false, replicate 4627 0, grind lengths, grind_qf)
+mldsa87_ed448-sign-returns-then-len-gt255-clause-twin known _ = (false, replicate 4627 0, grind lengths, grind_qf)
 
 -- At the loop's end i is the length of bytes, all of which have been appended.
 pub combiner-append-returns {𝓁} : combiner-append-returns-goal {𝓁}

@@ -11,8 +11,7 @@
 //! exactly what it writes in terms of those values; the public contracts quantify over
 //! ML-DSA's outputs. The traditional component's part is stated twice: by its library's
 //! specification of its code, unconditionally, and by its twin, given that library's
-//! hypotheses (for Ed448, rattle-ed448's `EdwardsLaws` and `ShakeLanes`, which it does not
-//! prove).
+//! hypotheses (for Ed448, rattle-ed448's `EdwardsLaws`, which it does not prove).
 
 #![targets("x86_64-linux")]
 #![total]

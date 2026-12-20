@@ -17,7 +17,7 @@ use crate::SignOutcome;
 
 ghost { use Rattle.ed448spec.specs.Ed448 as twin };
 ghost { from Rattle.ed448.specs.Api use public_key_proj, sign_proj, verify_proj };
-ghost { from Rattle.ed448.specs.Lemmas.Twin use EdwardsLaws, ShakeLanes };
+ghost { from Rattle.ed448.specs.Lemmas.Twin use EdwardsLaws };
 ghost { from native.List use drop, take };
 
 /// Label (§6): the ASCII octets of "COMPSIG-MLDSA87-Ed448-SHAKE256".
@@ -35,7 +35,7 @@ pub const SIGNATURE_SIZE: usize = 4741;
 fn assemble_public_key(vk: &[u8; 2592], private_key: &[u8; 89], public: &mut [u8; 2649])
     ensures value { public.new ≡ vk.now ++ public_key_proj (drop 32 private_key.now) }
     ensures twin {
-        EdwardsLaws → ShakeLanes → public.new ≡ vk.now ++ twin.public_key (drop 32 private_key.now)
+        EdwardsLaws → public.new ≡ vk.now ++ twin.public_key (drop 32 private_key.now)
     }
 {
     let mut ed_secret = [0u8; 57];
@@ -55,7 +55,7 @@ fn assemble_signature(mldsa_ok: bool, mldsa_sig: &[u8; 4627], private_key: &[u8;
         ≡ specs.signed 4741 mldsa_ok mldsa_sig.now (sign_proj (drop 32 private_key.now) mprime.now [])
     }
     ensures twin {
-        EdwardsLaws → ShakeLanes → (result, signature.new)
+        EdwardsLaws → (result, signature.new)
         ≡ specs.signed 4741 mldsa_ok mldsa_sig.now (twin.sign (drop 32 private_key.now) mprime.now [])
     }
 {
@@ -84,7 +84,7 @@ fn assemble_verdict(mldsa_ok: bool, public: &[u8; 2649], mprime: &[u8], signatur
         result ≡ (mldsa_ok && verify_proj (drop 2592 public.now) mprime.now [] (drop 4627 signature.now))
     }
     ensures twin {
-        EdwardsLaws → ShakeLanes →
+        EdwardsLaws →
         result ≡ (mldsa_ok && twin.verify (drop 2592 public.now) mprime.now [] (drop 4627 signature.now))
     }
 {
@@ -105,7 +105,7 @@ pub fn public_key(private_key: &[u8; 89], public: &mut [u8; 2649])
         (vk : List ℕ) × (length vk ≡ 2592) × (public.new ≡ vk ++ public_key_proj (drop 32 private_key.now))
     }
     ensures twin {
-        EdwardsLaws → ShakeLanes →
+        EdwardsLaws →
         (vk : List ℕ) × (length vk ≡ 2592) × (public.new ≡ vk ++ twin.public_key (drop 32 private_key.now))
     }
 {
@@ -133,7 +133,7 @@ pub fn sign(private_key: &[u8; 89], message: &[u8], context: &[u8], randomness: 
                 (sign_proj (drop 32 private_key.now) (specs.mprime_mldsa87_ed448 context.now message.now) []))
     }
     ensures twin {
-        EdwardsLaws → ShakeLanes →
+        EdwardsLaws →
         (mldsa_ok : Bool) × (mldsa_sig : List ℕ) × (length mldsa_sig ≡ 4627)
         × ((result, signature.new)
             ≡ specs.sign_outcome 4741 context.now mldsa_ok mldsa_sig
@@ -173,7 +173,7 @@ pub fn verify(public: &[u8; 2649], message: &[u8], context: &[u8], signature: &[
                 (drop 4627 signature.now)))
     }
     ensures twin {
-        EdwardsLaws → ShakeLanes →
+        EdwardsLaws →
         (mldsa_ok : Bool)
         × (result ≡ specs.verify_outcome context.now mldsa_ok
             (twin.verify (drop 2592 public.now) (specs.mprime_mldsa87_ed448 context.now message.now) []

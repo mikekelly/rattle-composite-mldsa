@@ -27,7 +27,7 @@ git_override(
 bazel_dep(name = "rattle_ed448")
 git_override(
     module_name = "rattle_ed448",
-    commit = "cb4688d957db44268e7f68f4ed92f54535a85603",
+    commit = "d924d6beec7ee4d4f8209c1fe62382ab2d6d6ab7",
     remote = "https://github.com/mikekelly/rattle-ed448.git",
 )
 
