@@ -15,8 +15,8 @@ local_path_override(
 )
 
 # The components, from GitHub at pinned commits. A root module's overrides decide the version
-# of each module for the whole graph: rattle-mldsa and rattle-ed448 pin an older rattle-sha3,
-# and build with this one.
+# of each module for the whole graph: rattle-ed448 pins this rattle-sha3 too, and rattle-mldsa
+# pins an older one (4a6ba8d) and builds with this one.
 bazel_dep(name = "rattle_mldsa")
 git_override(
     module_name = "rattle_mldsa",

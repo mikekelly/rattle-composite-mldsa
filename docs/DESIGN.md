@@ -2,15 +2,15 @@
 
 This document goes through what RFC 10073 asks of an implementation of its composite
 signatures, for the one algorithm built so far, id-MLDSA87-Ed448-SHAKE256, and says how
-`composite_mldsa/` meets each requirement, and how sure that is: proved by a contract, proved
-inside a function body, or tested. It paraphrases the RFC, with section numbers, and quotes only
+`composite_mldsa/` meets each requirement, and how sure that is: proved by a contract, read
+in the code (one call in each entry point), or tested. It paraphrases the RFC, with section numbers, and quotes only
 short phrases. The text read is RFC 10073 as published,
 https://www.rfc-editor.org/rfc/rfc10073.txt, SHA-256
 `f3c1a1e2499eec60c54a6334281b3341307214c41938230a65dbb711dafb43c0` (`SOURCES.md`); it is
 Copyright (c) 2026 IETF Trust and the persons identified as the document authors.
 
 The names below are those of `composite_mldsa/src/combiner.rt` (what the composite algorithms
-share), `composite_mldsa/src/mldsa87_ed448.rt` (the algorithm) and
+share, private to the crate), `composite_mldsa/src/mldsa87_ed448.rt` (the algorithm) and
 `composite_mldsa/specs/Lib.antt` (what the contracts cite, as `specs.NAME`). From rattle-ed448
 they cite `public_key_proj`, `sign_proj` and `verify_proj` (`ed448/specs/Api.antt` there), its
 specification of its code; `twin.public_key`, `twin.sign` and `twin.verify`
@@ -19,26 +19,27 @@ specification of its code; `twin.public_key`, `twin.sign` and `twin.verify`
 
 ## The shape of the code
 
-Each of the three public functions makes its one call into ML-DSA-87 and passes what it gave to
-a private function that does the rest:
+Each of the three entry points makes its one call into ML-DSA-87, on inputs that contracted
+helpers compute, and passes what it gave to a private function that does the rest:
 
 ```
 public_key(sk, pk):
-    seed = sk[0..32]                                    -- prove! { seed ≡ take 32 sk }
+    seed = mldsa_seed(sk)                               -- ensures result ≡ take 32 sk
     generate_key_pair(seed, signing_key, vk)            -- rattle-mldsa: no functional contract
     assemble_public_key(vk, sk, pk)                     -- Ed448's public key, layout
 
 sign(sk, M, ctx, rnd, s) -> SignOutcome:
     if |ctx| > 255: s = 0…0; ContextTooLong
-    M' = message_representative(Label, ctx, SHAKE256(M, 64))  -- prove! { M' ≡ specs.mprime… ctx M }
-    seed = sk[0..32]                                    -- prove!
+    M' = representative(M, ctx)                         -- ensures result ≡ specs.mprime… ctx M
+    seed = mldsa_seed(sk)
     ok = sign_from_seed(seed, M', Label, rnd, mldsaSig) -- rattle-mldsa
     assemble_signature(ok, mldsaSig, sk, M', s)         -- Ed448's signature, outcome, layout
 
 verify(pk, M, ctx, s) -> bool:
     if |ctx| > 255: false
-    M' = message_representative(…)                      -- prove!
-    ok = ml_dsa_87::verify(pk[0..2592], M', Label, s[0..4627])   -- prove! for each part
+    M' = representative(M, ctx)
+    ok = ml_dsa_87::verify(mldsa_public(pk), M', Label, mldsa_signature(s))
+                                                        -- take 2592 pk, take 4627 s
     assemble_verdict(ok, pk, M', s)                     -- Ed448's verdict, conjunction
 ```
 
@@ -54,7 +55,7 @@ assemble_verdict     ensures result ≡ (ok && verify_proj (drop 2592 pk) M' [] 
 ```
 
 each with a second clause, `twin`, which is the same with `EdwardsLaws →` in front
-and rattle-ed448's twin in place of its specification of its code. The public functions have
+and rattle-ed448's twin in place of its specification of its code. The entry points have
 the same contracts with ML-DSA's outputs bound by an existential, for example
 
 ```
@@ -70,9 +71,13 @@ for `verify`, that it is false when the context is too long or Ed448 rejects. Th
 of ML-DSA's values: not that its key comes from the seed, nor that its signature verifies, nor
 whether it signed; so not that a valid signature verifies. That the existential values are what
 ML-DSA wrote rests on the `assemble_*` contracts, where they are parameters, and on reading the
-short bodies that pass them on. The `prove!`s establish that the local arrays given to ML-DSA
-(the seed, M', the verification key and the ML-DSA signature) are the intended parts of the
-inputs; that the calls receive them is by inspection and by the tests.
+short bodies that pass them on. What ML-DSA is given is proved as far as a theorem can say it:
+the contracts of `representative`, `mldsa_seed`, `mldsa_public` and `mldsa_signature` state M'
+and the parts of the inputs, and that each call into ML-DSA receives those helpers' results, and
+the Label, is by inspection of one call and by the tests. No `prove!` is used. Rattle's threat
+model (`rattle/docs/THREAT_MODEL_DETAILS.md`, "What isn't claimed") says a `prove!` is a hint
+for the generated proof and no part of any theorem, since only the untrusted generator turns it
+into a goal; an earlier version of this crate stated these facts with `prove!`s.
 
 ### Two levels for Ed448
 
@@ -98,10 +103,12 @@ the ASCII octets of "CompositeAlgorithmSignatures2025", Label the algorithm's si
 equal to them by the same contract. For this algorithm `specs.mprime_mldsa87_ed448 ctx m` is
 that with `specs.label_mldsa87_ed448`, the 30 octets of "COMPSIG-MLDSA87-Ed448-SHAKE256" (§6),
 and `fips.shake256 m 64`: §6 gives PH as SHAKE256 with 64 octets of output, as Ed448ph uses
-(RFC 8032). `sign` and `verify` call rattle-sha3's `shake256` with a 64-octet output, whose
-contract is `output.new ≡ fips.shake256 data (length output)`, and a `prove!` in each states
-that the local M' is `specs.mprime_mldsa87_ed448 context message`. Planted bugs 1, 2 and 4
-(a wrong Label, the length octet left out, PH of 32 octets) each fail the build.
+(RFC 8032). `representative(message, context)`, which `sign` and `verify` call, calls
+rattle-sha3's `shake256` with a 64-octet output, whose contract is
+`output.new ≡ fips.shake256 data (length output)`, and its own contract is
+`result ≡ specs.mprime_mldsa87_ed448 context message`, for a context of at most 255 octets.
+Planted bugs 1, 2 and 4 (a wrong Label, the length octet left out, PH of 32 octets) each fail
+the build.
 
 ## RFC 10073 §3.1: key generation
 
@@ -111,8 +118,11 @@ key is mldsaPK ‖ tradPK and the private key mldsaSeed ‖ tradSK (§4.1, §4.2
 component keys anywhere else, and §3.1.1 allows other interfaces that give compatible keys.
 
 The API is deterministic, like its components': the private key is the caller's 89 octets,
-mldsaSeed ‖ edSK, which must be drawn fresh from an approved random bit generator (§10.2 says a
-FIPS-approved DRBG for the seed; RFC 8032 §5.2.5 asks the same of an Ed448 private key).
+mldsaSeed ‖ edSK, which must be fresh. What that means differs by part and by document: FIPS 204
+§3.6.1 (as rattle-mldsa's README reads it) asks for the seed from an approved random bit
+generator of at least 256 bits of security strength for ML-DSA-87; RFC 8032 §5.2.5 asks for
+edSK to be cryptographically secure random data; and RFC 10073 §10.2, as guidance for FIPS
+certification only, asks for the seed to be the direct output of a FIPS-approved DRBG.
 `public_key(sk, pk)` derives the public key: the contract says `pk.new ≡ vk ++ public_key_proj
 (drop 32 sk)` for some vk of 2592 octets (by `assemble_public_key`, rattle-mldsa's verification
 key from the seed). Tested: Appendix E's pk from its sk, and OpenSSL's components' public keys
@@ -123,15 +133,17 @@ from random private keys.
 - Step 1, a context longer than 255 octets is an error: `ContextTooLong`, with the signature all
   zero (the contract's `sign_outcome`).
 - Step 2, M' (above).
-- Step 3, the private key is split into the seed (its first 32 octets) and edSK (its last 57),
-  and the ML-DSA key regenerated from the seed: rattle-mldsa's `sign_from_seed` does both.
+- Step 3, the private key is split into the seed (its first 32 octets, `mldsa_seed`) and edSK
+  (its last 57, in `assemble_signature`), and the ML-DSA key regenerated from the seed:
+  rattle-mldsa's `sign_from_seed` expands the seed it is given and signs.
 - Step 4, ML-DSA-87 signs M' with the Label as its context, and Ed448 signs M'. The RFC's note
   after the steps says that an EdDSA component's own context, if it has one, is not used, so
   Ed448 signs with an empty context (RFC 8032's Ed448 with context ""), and the contract states
   `sign_proj (drop 32 sk) M' []`. Planted bug 5, which gives Ed448 the Label, fails the build.
   ML-DSA.Sign (FIPS 204 Algorithm 2) draws its randomness rnd from a random bit generator, the
-  hedged variant; FIPS 204 also allows the deterministic variant, rnd = 0. The RFC does not
-  choose; this API takes rnd from the caller, as rattle-mldsa does, so either can be had.
+  hedged variant; FIPS 204 also allows the optional deterministic variant, rnd = 0. The RFC does
+  not choose; this API takes rnd from the caller, as rattle-mldsa does, so either can be had,
+  and the README recommends the hedged variant, with fresh rnd for each signature.
 - Step 5, an error from either component is an error: `MldsaFailed` (rattle-mldsa's
   `SigningError`: its rejection loop ran out of attempts, or the expanded key fails its key
   policy) or `TraditionalFailed` (Ed448 refuses only a context longer than 255 octets, so never
@@ -157,15 +169,18 @@ reproduced exactly (its ML-DSA halves cannot be, since the appendix does not giv
   RFC allows stopping at the first failure, since verification holds no secret. The contract is
   `result ≡ (|ctx| ≤ 255 && ok && verify_proj (drop 2592 pk) M' [] (drop 4627 s))`, with `ok`
   ML-DSA's verdict (existential in the public contract, a parameter in `assemble_verdict`'s).
-  Planted bug 6, which ignores ML-DSA's verdict, passes the proofs, as any change to what is
-  done with ML-DSA's results must while it has no functional contract; the tests catch it.
+  Planted bug 6, which passes `true` in place of ML-DSA's verdict, passes the proofs: the
+  `assemble_*` contracts constrain how their parameters are used, but nothing can relate a
+  parameter to what ML-DSA actually returned while ML-DSA has no functional contract. The tests
+  catch it.
 
 Tested: Appendix E's s and sWithContext verify with their contexts and not with each other's;
 every negative case of `tests/openssl.py` (each half corrupted or from another message, another
 message or context, truncated or extended signature, short key, halves in the other order, and
 composites made with a wrong Label, prefix, length octet, PH length, ML-DSA context or Ed448
-context) is rejected; and a 256-octet context is rejected, also over the M' that a length octet
-wrapped to 0 would give.
+context) is rejected; a 256-octet context is rejected, also over the M' that a length octet
+wrapped to 0 would give; and contexts of 0, 1, 254 and 255 octets, over the empty message and
+another, give OpenSSL's composite, byte for byte, and verify.
 
 ## RFC 10073 §4: serialization
 
@@ -176,12 +191,14 @@ and 4741 octets); the contracts state where each part lies.
 
 ## Randomness and key reuse
 
-§3.1 requires fresh component keys, never reused in another composite or alone (§9.3); §10.2
-asks for the seed straight from a FIPS-approved DRBG. FIPS 204 §3.6.1, as rattle-mldsa's README
-reads it, asks for ξ from an approved generator of at least 256 bits of security strength for
-ML-DSA-87, and, ideally, for hedged signing's rnd from one too. None of this can be enforced by a function of its inputs: the README's deployment
-notes state it for callers. Like rattle-mldsa, this library is a component for building a
-module, not a module.
+§3.1 requires fresh component keys, never reused in another composite or alone (§9.3). FIPS 204
+§3.6.1, as rattle-mldsa's README reads it, asks for ξ from an approved generator of at least 256
+bits of security strength for ML-DSA-87, and, ideally, for hedged signing's rnd from one too;
+RFC 8032 §5.2.5 asks for the Ed448 key to be cryptographically secure random data; and §10.2,
+for FIPS certification, asks for the seed straight from a FIPS-approved DRBG. None of this can
+be enforced by a function of its inputs: the README's deployment notes state it for callers,
+with the security considerations of §9. Like rattle-mldsa, this library is a component for
+building a module, not a module.
 
 ## What remains for the ECDSA algorithms
 
