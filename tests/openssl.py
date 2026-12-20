@@ -27,6 +27,11 @@ seeded with SEED, and checks:
 - with a context of 256 bytes, the driver's signing gives `context-too-long`, and its
   verification gives `invalid`, both of the round's signature and of OpenSSL's composite over
   the M' whose length byte would wrap to 0 (which only the length check rejects).
+That is 25 checks a round. Then, on one more private key, for contexts of 0, 1, 254 and 255
+bytes (the length byte's least and greatest values, and their neighbours), each over the empty
+message and over one of 1 to 300 bytes, and each with rnd = 0 (`deterministic:1`) and with
+random rnd: the driver's signature is OpenSSL's components', byte for byte, and verifies. That
+is 32 checks more; the run fails unless it made 25 × ROUNDS + 32 checks.
 """
 
 import hashlib
@@ -98,9 +103,39 @@ def flip(data, start, end, rng):
     return bytes(out)
 
 
+BOUNDARY_CONTEXTS = (0, 1, 254, 255)
+CHECKS_PER_ROUND, BOUNDARY_CHECKS = 25, 32
+
+
+def boundary(binary, directory, rng, checks):
+    """The contexts of BOUNDARY_CONTEXTS bytes, over the empty message and another, with rnd = 0
+    and random rnd: 2 checks for each of 16 signatures."""
+    sk = rng.randbytes(driver.SK)
+    keys = Keys(directory, "boundary", sk)
+    cases = []
+    for message in (b"", rng.randbytes(1 + rng.randrange(300))):
+        for n in BOUNDARY_CONTEXTS:
+            ctx = rng.randbytes(n)
+            for deterministic in (True, False):
+                rnd = bytes(32) if deterministic else rng.randbytes(32)
+                mprime = driver.representative(message, ctx)
+                expected = keys.mldsa_sign(mprime, rnd, deterministic=deterministic) + keys.ed448_sign(mprime)
+                name = (f"a context of {n} bytes, {'the empty message' if not message else 'a message'}, "
+                        f"{'rnd = 0' if deterministic else 'random rnd'}")
+                cases.append((name, message, ctx, rnd, expected))
+    sigs = driver.answers(binary, [driver.sign(sk, rnd, message, ctx) for _, message, ctx, rnd, _ in cases])
+    requests = [driver.verify(keys.public, message, ctx, bytes.fromhex(sig) if len(sig) == 2 * SIG else b"")
+                for (_, message, ctx, _, _), sig in zip(cases, sigs)]
+    verdicts = driver.answers(binary, requests)
+    for (name, _, _, _, expected), sig, verdict in zip(cases, sigs, verdicts):
+        checks.expect(f"{name}: the signature is OpenSSL's components', byte for byte", sig, expected.hex())
+        checks.expect(f"{name}: the signature verifies", verdict, "valid")
+
+
 def main():
     binary = sys.argv[1]
     rounds = int(sys.argv[2]) if len(sys.argv) > 2 else 10
+    driver.require(rounds >= 1, f"ROUNDS must be at least 1, not {rounds}")
     rng = random.Random(int(sys.argv[3]) if len(sys.argv) > 3 else 1)
     version = openssl("version").decode().strip()
     checks = driver.Checks()
@@ -170,7 +205,8 @@ def main():
             checks.expect(f"round {r}: verifying the round's signature with a context of 256 bytes", out[-2], "invalid")
             checks.expect(f"round {r}: verifying, with a context of 256 bytes, a signature of the M' whose length "
                           "byte wraps to 0", out[-1], "invalid")
-    checks.finish(f"{version}, {rounds} rounds")
+        boundary(binary, directory, rng, checks)
+    checks.finish(f"{version}, {rounds} rounds and the boundary contexts", CHECKS_PER_ROUND * rounds + BOUNDARY_CHECKS)
 
 
 if __name__ == "__main__":

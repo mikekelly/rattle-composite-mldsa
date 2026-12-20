@@ -1,22 +1,23 @@
 //! Composite ML-DSA (RFC 10073): signatures that combine ML-DSA (FIPS 204) with a traditional
 //! algorithm, so that a signature is valid only if both components are.
 //!
-//! - `combiner`: what the composite algorithms share, the message representative
-//!   M' = Prefix ‖ Label ‖ len(ctx) ‖ ctx ‖ PH(M) (RFC 10073 §2.2).
 //! - `mldsa87_ed448`: id-MLDSA87-Ed448-SHAKE256 (ML-DSA-87 and Ed448, PH = SHAKE256/64).
+//! - `combiner`, private to the crate: what the composite algorithms share, the message
+//!   representative M' = Prefix ‖ Label ‖ len(ctx) ‖ ctx ‖ PH(M) (RFC 10073 §2.2).
 //!
 //! The API is deterministic: the caller supplies the randomness, the private key's bytes and
-//! ML-DSA's signing randomness rnd. Each public function calls ML-DSA, which has no functional
-//! contract yet, and passes what it gave to a function that does the rest, whose contract says
-//! exactly what it writes in terms of those values; the public contracts quantify over
-//! ML-DSA's outputs. The traditional component's part is stated twice: by its library's
+//! ML-DSA's signing randomness rnd. Each of an algorithm's three entry points calls ML-DSA,
+//! which has no functional contract yet, on inputs that contracted helpers give (M', and the
+//! parts of the key and signature), and passes what it gave to a function that does the rest,
+//! whose contract says exactly what it writes in terms of those values; the public contracts
+//! quantify over ML-DSA's outputs. The traditional component's part is stated twice: by its library's
 //! specification of its code, unconditionally, and by its twin, given that library's
 //! hypotheses (for Ed448, rattle-ed448's `EdwardsLaws`, which it does not prove).
 
 #![targets("x86_64-linux")]
 #![total]
 
-pub mod combiner;
+mod combiner;
 pub mod mldsa87_ed448;
 
 /// How a signing ended. Every outcome but `Signed` leaves the signature all zero.

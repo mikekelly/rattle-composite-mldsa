@@ -17,9 +17,10 @@
 //!   as RFC 10073 §3.3 step 2 has it for a key or signature that does not deserialize.
 //!
 //! Byte strings are in hex, read in either case and printed in lower case; MSG, CTX, PK and
-//! SIG may be `-` for no bytes. Fields are split by single spaces. Empty lines are skipped. At a malformed
-//! line (an unknown request or algorithm, a wrong number of fields, bad hex, or an SK or RND of
-//! the wrong length) it stops, with exit status 2. An input or output error gives status 1.
+//! SIG are `-` for no bytes, and no field may be empty. Fields are split by single spaces.
+//! Empty lines are skipped. At a malformed line (an unknown request or algorithm, a wrong number
+//! of fields, an empty field, bad hex, or an SK or RND of the wrong length) it stops, with exit
+//! status 2. An input or output error gives status 1.
 
 #![targets("x86_64-linux")]
 #![never_panics]
@@ -66,10 +67,13 @@ mod text {
         Some(out)
     }
 
-    /// Bytes from hex digits, or none from "-".
+    /// Bytes from hex digits, or none from "-". An empty field is malformed.
     pub fn unhex_or_empty(text: &[u8]) -> Option<Vec<u8>> {
         if same(text, b"-") {
             return Some(Vec::new());
+        }
+        if text.is_empty() {
+            return None;
         }
         unhex(text)
     }
@@ -107,26 +111,6 @@ mod text {
     pub fn hex_line(bytes: &[u8]) -> Vec<u8> {
         let mut out = Vec::new();
         push_hex(&mut out, bytes);
-        out.push(b'\n');
-        out
-    }
-
-    /// The two byte strings in hex, a space between them, and a newline.
-    pub fn hex_pair(first: &[u8], second: &[u8]) -> Vec<u8> {
-        let mut out = Vec::new();
-        push_hex(&mut out, first);
-        out.push(b' ');
-        push_hex(&mut out, second);
-        out.push(b'\n');
-        out
-    }
-
-    /// The two words, a space between them, and a newline.
-    pub fn word_pair(first: &[u8], second: &[u8]) -> Vec<u8> {
-        let mut out = Vec::new();
-        out.extend_from_slice(first);
-        out.push(b' ');
-        out.extend_from_slice(second);
         out.push(b'\n');
         out
     }

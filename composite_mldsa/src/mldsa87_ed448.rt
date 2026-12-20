@@ -31,6 +31,44 @@ pub const PUBLIC_KEY_SIZE: usize = 2649;
 pub const PRIVATE_KEY_SIZE: usize = 89;
 pub const SIGNATURE_SIZE: usize = 4741;
 
+/// The ML-DSA seed: the private key's first 32 octets (§4.2).
+fn mldsa_seed(private_key: &[u8; 89]) -> [u8; 32]
+    ensures { result ≡ take 32 private_key.now }
+{
+    let mut seed = [0u8; 32];
+    seed.copy_from_slice(private_key.split_at(32).0);
+    seed
+}
+
+/// ML-DSA's verification key: the public key's first 2592 octets (§4.1).
+fn mldsa_public(public: &[u8; 2649]) -> [u8; 2592]
+    ensures { result ≡ take 2592 public.now }
+{
+    let mut vk = [0u8; 2592];
+    vk.copy_from_slice(public.split_at(2592).0);
+    vk
+}
+
+/// ML-DSA's signature: the signature's first 4627 octets (§4.3).
+fn mldsa_signature(signature: &[u8; 4741]) -> [u8; 4627]
+    ensures { result ≡ take 4627 signature.now }
+{
+    let mut mldsa_sig = [0u8; 4627];
+    mldsa_sig.copy_from_slice(signature.split_at(4627).0);
+    mldsa_sig
+}
+
+/// M' = Prefix ‖ Label ‖ len(ctx) ‖ ctx ‖ SHAKE256(M, 64) (§2.2, §6), for a context of at most
+/// 255 octets.
+fn representative(message: &[u8], context: &[u8]) -> Vec<u8>
+    requires { length context.now ≤ 255 }
+    ensures { result ≡ specs.mprime_mldsa87_ed448 context.now message.now }
+{
+    let mut ph = [0u8; 64];
+    sha3::shake256(message, &mut ph);
+    combiner::message_representative(&LABEL, context, &ph)
+}
+
 /// public = vk ‖ Ed448's public key of the private key's last 57 octets.
 fn assemble_public_key(vk: &[u8; 2592], private_key: &[u8; 89], public: &mut [u8; 2649])
     ensures value { public.new ≡ vk.now ++ public_key_proj (drop 32 private_key.now) }
@@ -109,9 +147,7 @@ pub fn public_key(private_key: &[u8; 89], public: &mut [u8; 2649])
         (vk : List ℕ) × (length vk ≡ 2592) × (public.new ≡ vk ++ twin.public_key (drop 32 private_key.now))
     }
 {
-    let mut seed = [0u8; 32];
-    seed.copy_from_slice(private_key.split_at(32).0);
-    prove! { seed ≡ take 32 private_key.now };
+    let seed = mldsa_seed(private_key);
     let mut signing_key = [0u8; 4896];
     let mut vk = [0u8; 2592];
     mldsa::ml_dsa_87::generate_key_pair(seed, &mut signing_key, &mut vk);
@@ -144,13 +180,8 @@ pub fn sign(private_key: &[u8; 89], message: &[u8], context: &[u8], randomness: 
         *signature = [0u8; 4741];
         return SignOutcome::ContextTooLong;
     }
-    let mut ph = [0u8; 64];
-    sha3::shake256(message, &mut ph);
-    let mprime = combiner::message_representative(&LABEL, context, &ph);
-    prove! { mprime ≡ specs.mprime_mldsa87_ed448 context.now message.now };
-    let mut seed = [0u8; 32];
-    seed.copy_from_slice(private_key.split_at(32).0);
-    prove! { seed ≡ take 32 private_key.now };
+    let mprime = representative(message, context);
+    let seed = mldsa_seed(private_key);
     let mut mldsa_sig = [0u8; 4627];
     let mldsa_ok = match mldsa::ml_dsa_87::sign_from_seed(seed, mprime.as_slice(), &LABEL, randomness, &mut mldsa_sig) {
         Ok(()) => true,
@@ -183,16 +214,9 @@ pub fn verify(public: &[u8; 2649], message: &[u8], context: &[u8], signature: &[
     if context.len() > 255 {
         return false;
     }
-    let mut ph = [0u8; 64];
-    sha3::shake256(message, &mut ph);
-    let mprime = combiner::message_representative(&LABEL, context, &ph);
-    prove! { mprime ≡ specs.mprime_mldsa87_ed448 context.now message.now };
-    let mut vk = [0u8; 2592];
-    vk.copy_from_slice(public.split_at(2592).0);
-    prove! { vk ≡ take 2592 public.now };
-    let mut mldsa_sig = [0u8; 4627];
-    mldsa_sig.copy_from_slice(signature.split_at(4627).0);
-    prove! { mldsa_sig ≡ take 4627 signature.now };
+    let mprime = representative(message, context);
+    let vk = mldsa_public(public);
+    let mldsa_sig = mldsa_signature(signature);
     let mldsa_ok = match mldsa::ml_dsa_87::verify(&vk, mprime.as_slice(), &LABEL, &mldsa_sig) {
         Ok(()) => true,
         Err(_) => false,

@@ -4,10 +4,11 @@ answering every request before them, and nothing else does.
     python3 -I tests/protocol.py bazel-bin/cli/compositecli
 
 Each malformed line is sent between two well-formed ones. Among them: a private key or rnd one
-byte short or long, empty, `-`, with an odd number of digits, or with a digit that is not hex;
-a message, context, public key or signature with an odd number of digits or a digit that is not
-hex; a field missing or extra; an unknown algorithm or request; two spaces, a leading or
-trailing space, a tab or a carriage return. It also checks that a public key or signature of
+byte short or long, `-`, with an odd number of digits, or with a digit that is not hex; any
+field empty (no bytes are `-`); a message, context, public key or signature with an odd number
+of digits or a digit that is not hex; a field missing or extra; an unknown algorithm or
+request; two spaces, a leading or trailing space, a tab or a carriage return. The lines are
+distinct, and there are MALFORMED of them. It also checks that a public key or signature of
 another length than the algorithm's is answered `invalid`, not stopped on; that `-` stands for
 no bytes; that empty lines are skipped, the last line needs no newline, and hex may be upper
 case; and that a line that is not UTF-8 stops the driver with exit status 1.
@@ -22,13 +23,14 @@ import driver  # noqa: E402
 from driver import ALG  # noqa: E402
 
 SK, RND, MSG, CTX = "11" * 89, "22" * 32, "3344", "55"
+MALFORMED, EDGE = 72, 11
 
 
 def malformed_lines(pk, sig):
     def bad(value, fixed):
-        out = [value[:-1], value[:-1] + "g"]
+        out = [value[:-1], value[:-1] + "g", ""]
         if fixed:
-            out += ["", "-", value[:-2], value + "00"]
+            out += ["-", value[:-2], value + "00"]
         return out
 
     requests = [("public", [(SK, True)]),
@@ -46,7 +48,8 @@ def malformed_lines(pk, sig):
                   " " + " ".join([word, ALG] + values), " ".join([word, ALG] + values) + " ",
                   word + "\t" + ALG + " " + " ".join(values), " ".join([word, ALG] + values) + "\r"]
     lines += [f"keygen {ALG} {SK}", f"sign-ph {ALG} {SK} {RND} {MSG} {CTX}", "x", " "]
-    return lines
+    # `public ALG` is both `public` with its one field missing and the bare request.
+    return list(dict.fromkeys(lines))
 
 
 def main():
@@ -56,6 +59,7 @@ def main():
     sig = driver.answers(binary, [f"sign {ALG} {SK} {RND} {MSG} {CTX}"])[0]
     failures = []
     bad = malformed_lines(pk, sig)
+    driver.require(len(bad) == MALFORMED, f"{len(bad)} distinct malformed requests, not {MALFORMED}")
     for line in bad:
         status, out = driver.run(binary, [good, line, good])
         if status != 2 or out != [pk]:
@@ -71,6 +75,7 @@ def main():
         (f"verify {ALG} - {MSG} {CTX} -", "invalid", "an empty public key and signature"),
         (f"verify {ALG} {pk} {MSG} - {sig}", "invalid", "the signature with no context"),
     ]
+    driver.require(len(edge) + 3 == EDGE, f"{len(edge) + 3} edge cases, not {EDGE}")
     status, out = driver.run(binary, ["", *[line for line, _, _ in edge], ""])
     if status != 0 or out != [want for _, want, _ in edge]:
         failures.append(("edge cases", [w for _, w, _ in edge], f"exit {status}, {out}"))

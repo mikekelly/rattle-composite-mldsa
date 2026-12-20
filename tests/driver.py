@@ -16,7 +16,8 @@ PK, SK, SIG = MLDSA_PK + ED_PK, MLDSA_SEED + ED_SK, MLDSA_SIG + ED_SIG
 def representative(message, ctx, label=LABEL, prefix=PREFIX):
     """M' = Prefix ‖ Label ‖ len(ctx) ‖ ctx ‖ SHAKE256(M, 64) (RFC 10073 §2.2, §6), by Python's
     hashlib, independently of the code under test."""
-    assert len(ctx) <= 255
+    if len(ctx) > 255:
+        raise ValueError(f"a context of {len(ctx)} bytes has no M'")
     return prefix + label + bytes([len(ctx)]) + ctx + hashlib.shake_256(message).digest(64)
 
 
@@ -54,8 +55,15 @@ def verify(pk, message, ctx, sig):
     return f"verify {ALG} {field(pk)} {field(message)} {field(ctx)} {field(sig)}"
 
 
+def require(condition, message):
+    """Stops the run unless `condition` holds: unlike `assert`, also under `python3 -O`."""
+    if not condition:
+        raise SystemExit(f"FAIL: {message}")
+
+
 class Checks:
-    """Named expectations, counted; a failure is reported and makes the run fail."""
+    """Named expectations, counted; a failure, or a count other than the one expected, is
+    reported and makes the run fail."""
 
     def __init__(self):
         self.count = 0
@@ -66,7 +74,9 @@ class Checks:
         if have != want:
             self.failures.append((name, want, have))
 
-    def finish(self, summary):
+    def finish(self, summary, expected):
+        if self.count != expected:
+            self.failures.append(("the number of checks run", expected, self.count))
         for name, want, have in self.failures[:10]:
             print(f"FAIL {name}\n  want {str(want)[:72]}\n  got  {str(have)[:72]}")
         verdict = "all passed" if not self.failures else f"{len(self.failures)} failed"

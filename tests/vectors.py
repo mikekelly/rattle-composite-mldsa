@@ -12,8 +12,8 @@ The vector's message m is "The quick brown fox jumps over the lazy dog." and its
 and sWithContext are over m with an empty context and with the context "The lethargic,
 colorless dog sat beneath the energetic, stationary fox.". With the vector's sk and pk:
 - the driver's public key of sk is pk;
-- s verifies with the empty context, and sWithContext with the context; each does not verify
-  with the other's context, nor over another message;
+- s verifies with the empty context, and sWithContext with the context; neither verifies with
+  the other's context, nor over another message;
 - the driver signs m with each context, with ML-DSA's randomness all zero (the deterministic
   variant) and with random bytes: each signature verifies with its own context and not with the
   other, and its Ed448 half, which is deterministic, is the vector's, byte for byte. Its ML-DSA
@@ -42,12 +42,14 @@ def load(path):
     if have != VECTORS_SHA256:
         raise SystemExit(f"FAIL: {path} has SHA-256 {have}, not the pinned {VECTORS_SHA256}")
     vectors = json.loads(data)
-    assert base64.b64decode(vectors["m"]) == MESSAGE and base64.b64decode(vectors["ctx"]) == CONTEXT
-    assert len(vectors["tests"]) == 21, len(vectors["tests"])
+    driver.require(base64.b64decode(vectors["m"]) == MESSAGE, "the file's message is not Appendix E's")
+    driver.require(base64.b64decode(vectors["ctx"]) == CONTEXT, "the file's context is not Appendix E's")
+    driver.require(len(vectors["tests"]) == 21, f"{len(vectors['tests'])} test cases, not 21")
     cases = [t for t in vectors["tests"] if t["tcId"] == "id-MLDSA87-Ed448-SHAKE256"]
-    assert len(cases) == 1
+    driver.require(len(cases) == 1, f"{len(cases)} cases for id-MLDSA87-Ed448-SHAKE256, not 1")
     case = {k: base64.b64decode(cases[0][k]) for k in ("pk", "sk", "s", "sWithContext")}
-    assert [len(case[k]) for k in ("pk", "sk", "s", "sWithContext")] == [driver.PK, driver.SK, SIG, SIG]
+    driver.require([len(case[k]) for k in ("pk", "sk", "s", "sWithContext")] == [driver.PK, driver.SK, SIG, SIG],
+                   "the case's pk, sk, s or sWithContext has the wrong length")
     return case
 
 
@@ -62,7 +64,7 @@ def main():
     requests = [driver.public(sk),
                 driver.verify(pk, MESSAGE, b"", v["s"]), driver.verify(pk, MESSAGE, CONTEXT, v["sWithContext"]),
                 driver.verify(pk, MESSAGE, CONTEXT, v["s"]), driver.verify(pk, MESSAGE, b"", v["sWithContext"]),
-                driver.verify(pk, MESSAGE + b" ", b"", v["s"])]
+                driver.verify(pk, MESSAGE + b" ", b"", v["s"]), driver.verify(pk, MESSAGE + b" ", CONTEXT, v["sWithContext"])]
     requests += [driver.sign(sk, rnd, MESSAGE, ctx) for ctx, _, rnd in signed]
     out = driver.answers(binary, requests)
     checks.expect("the public key of sk is pk", out[0], pk.hex())
@@ -71,12 +73,14 @@ def main():
     checks.expect("s does not verify with the context", out[3], "invalid")
     checks.expect("sWithContext does not verify with the empty context", out[4], "invalid")
     checks.expect("s does not verify over another message", out[5], "invalid")
-    ours = out[6:]
+    checks.expect("sWithContext does not verify over another message", out[6], "invalid")
+    ours = out[7:]
     requests = []
     for (ctx, want, rnd), sig in zip(signed, ours):
         name = f"the driver's signature with {'the' if ctx else 'the empty'} context, rnd {'0' if not any(rnd) else 'random'}"
         if len(sig) != 2 * SIG:
-            checks.expect(name, sig, "a signature")
+            for what in (": its Ed448 half is the vector's", " verifies", " does not verify with the other context"):
+                checks.expect(name + what, sig, "a signature")
             continue
         checks.expect(name + ": its Ed448 half is the vector's", sig[2 * MLDSA_SIG:], want[MLDSA_SIG:].hex())
         other = CONTEXT if not ctx else b""
@@ -85,7 +89,7 @@ def main():
     for i, (mine, other) in enumerate(zip(verdicts[0::2], verdicts[1::2])):
         checks.expect(f"the driver's signature {i} verifies", mine, "valid")
         checks.expect(f"the driver's signature {i} does not verify with the other context", other, "invalid")
-    checks.finish("RFC 10073 Appendix E, id-MLDSA87-Ed448-SHAKE256")
+    checks.finish("RFC 10073 Appendix E, id-MLDSA87-Ed448-SHAKE256", 7 + 3 * len(signed))
 
 
 if __name__ == "__main__":
