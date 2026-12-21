@@ -15,7 +15,10 @@ from Rattle.composite_mldsa.crate.needs use
     mldsa65_ecdsa_p384-sign-returns-goal,
     mldsa87_ecdsa_p384-sign-returns-then-len-gt255-goal,
     mldsa87_ecdsa_p384-sign-returns-then-len-gt255-clause-twin-goal,
-    mldsa87_ecdsa_p384-sign-returns-goal
+    mldsa87_ecdsa_p384-sign-returns-goal,
+    mldsa87_ed448-sign-returns-then-len-gt255-clause-affine-goal,
+    mldsa65_ecdsa_p384-sign-returns-then-len-gt255-clause-affine-goal,
+    mldsa87_ecdsa_p384-sign-returns-then-len-gt255-clause-affine-goal
 from native.List use take-length
 
 pub ruleset default_tactic = (auto, with_elements, with_lists, take_next, append_assoc, append-nil, elements, lengths)
@@ -28,17 +31,26 @@ mldsa87_ed448-sign-returns-then-len-gt255 known = (false, replicate 4627 0, grin
 pub mldsa87_ed448-sign-returns-then-len-gt255-clause-twin {𝓁} : mldsa87_ed448-sign-returns-then-len-gt255-clause-twin-goal {𝓁}
 mldsa87_ed448-sign-returns-then-len-gt255-clause-twin known _ = (false, replicate 4627 0, grind lengths, grind_qf)
 
+pub mldsa87_ed448-sign-returns-then-len-gt255-clause-affine {𝓁} : mldsa87_ed448-sign-returns-then-len-gt255-clause-affine-goal {𝓁}
+mldsa87_ed448-sign-returns-then-len-gt255-clause-affine known = (false, replicate 4627 0, grind lengths, grind_qf)
+
 pub mldsa65_ecdsa_p384-sign-returns-then-len-gt255 {𝓁} : mldsa65_ecdsa_p384-sign-returns-then-len-gt255-goal {𝓁}
 mldsa65_ecdsa_p384-sign-returns-then-len-gt255 known = (false, replicate 3309 0, grind lengths, grind_qf)
 
 pub mldsa65_ecdsa_p384-sign-returns-then-len-gt255-clause-twin {𝓁} : mldsa65_ecdsa_p384-sign-returns-then-len-gt255-clause-twin-goal {𝓁}
 mldsa65_ecdsa_p384-sign-returns-then-len-gt255-clause-twin known _ = (false, replicate 3309 0, grind lengths, grind_qf)
 
+pub mldsa65_ecdsa_p384-sign-returns-then-len-gt255-clause-affine {𝓁} : mldsa65_ecdsa_p384-sign-returns-then-len-gt255-clause-affine-goal {𝓁}
+mldsa65_ecdsa_p384-sign-returns-then-len-gt255-clause-affine known = (false, replicate 3309 0, grind lengths, grind_qf)
+
 pub mldsa87_ecdsa_p384-sign-returns-then-len-gt255 {𝓁} : mldsa87_ecdsa_p384-sign-returns-then-len-gt255-goal {𝓁}
 mldsa87_ecdsa_p384-sign-returns-then-len-gt255 known = (false, replicate 4627 0, grind lengths, grind_qf)
 
 pub mldsa87_ecdsa_p384-sign-returns-then-len-gt255-clause-twin {𝓁} : mldsa87_ecdsa_p384-sign-returns-then-len-gt255-clause-twin-goal {𝓁}
 mldsa87_ecdsa_p384-sign-returns-then-len-gt255-clause-twin known _ = (false, replicate 4627 0, grind lengths, grind_qf)
+
+pub mldsa87_ecdsa_p384-sign-returns-then-len-gt255-clause-affine {𝓁} : mldsa87_ecdsa_p384-sign-returns-then-len-gt255-clause-affine-goal {𝓁}
+mldsa87_ecdsa_p384-sign-returns-then-len-gt255-clause-affine known = (false, replicate 4627 0, grind lengths, grind_qf)
 
 -- Otherwise the witnesses are what ML-DSA gave: whether it signed, and its signature.
 pub mldsa65_ecdsa_p384-sign-returns {𝓁} : mldsa65_ecdsa_p384-sign-returns-goal {𝓁}

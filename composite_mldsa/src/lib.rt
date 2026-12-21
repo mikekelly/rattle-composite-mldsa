@@ -16,10 +16,11 @@
 //! on inputs that contracted helpers give (M', and the parts of the key and signature), and
 //! passes what it gave to a function that does the rest,
 //! whose contract says exactly what it writes in terms of those values; the public contracts
-//! quantify over ML-DSA's outputs. The traditional component's part is stated twice: by its library's
-//! specification of its code, unconditionally, and by its twin, given that library's
-//! hypotheses (for Ed448, rattle-ed448's `EdwardsLaws`; for ECDSA, rattle-p384's `RcbLaws`;
-//! neither proved there).
+//! quantify over ML-DSA's outputs. The traditional component's part is stated by its library's
+//! specification of its code (the first clause) and by its twin (`affine`), both
+//! unconditionally; a `twin` clause keeps the second as it was stated while that library's
+//! group law was a hypothesis, with the premise `EdwardsLaws` (Ed448) or `RcbLaws` (ECDSA),
+//! both now theorems there (`edwards-laws`, `rcb-laws`).
 
 #![targets("x86_64-linux")]
 #![total]

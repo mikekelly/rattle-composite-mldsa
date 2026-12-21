@@ -1,7 +1,10 @@
 //! The ECDSA P-384 half that id-MLDSA65-ECDSA-P384-SHA512 and id-MLDSA87-ECDSA-P384-SHA512
 //! share: the private key's encoding (RFC 10073 §4.2: RFC 5915's ECPrivateKey with the named
 //! curve and without the public key, in DER), and the public key, signature and verdict of
-//! rattle-p384's ECDSA with SHA-384.
+//! rattle-p384's ECDSA with SHA-384. Each of the last three states them three ways, as
+//! rattle-p384 does: by its specification of its code (the first clause), by its twin given
+//! `RcbLaws` (`twin`, kept as it was), and by its twin with no premise (`affine`), from
+//! rattle-p384's `affine` clauses, which rest on its theorem `rcb-laws`.
 
 ghost { use Rattle.p384spec.specs.Ecdsa as ecdsa };
 ghost { use Rattle.p384spec.specs.P384 as p384twin };
@@ -70,6 +73,12 @@ pub fn public_key(key: &[u8; 64], public: &mut [u8; 97]) -> bool
         | some q ↦ (result ≡ true) × (public.new ≡ q)
         ]
     }
+    ensures affine {
+        elim (specs.ecdsa_public_twin key.now) [
+          none ↦ (result ≡ false) × (public.new ≡ replicate 97 0)
+        | some q ↦ (result ≡ true) × (public.new ≡ q)
+        ]
+    }
 {
     let mut d = [0u8; 48];
     if !scalar(key, &mut d) {
@@ -95,6 +104,12 @@ pub fn sign(key: &[u8; 64], message: &[u8], der: &mut [u8; 104]) -> usize
         | some t ↦ (result ≡ length t) × (der.new ≡ t ++ replicate (104 - length t) 0) × (length t ≤ 104)
         ]
     }
+    ensures affine {
+        elim (specs.ecdsa_sign_twin key.now message.now) [
+          none ↦ (result ≡ 0) × (der.new ≡ replicate 104 0)
+        | some t ↦ (result ≡ length t) × (der.new ≡ t ++ replicate (104 - length t) 0) × (length t ≤ 104)
+        ]
+    }
 {
     let mut d = [0u8; 48];
     if !scalar(key, &mut d) {
@@ -114,6 +129,7 @@ pub fn sign(key: &[u8; 64], message: &[u8], der: &mut [u8; 104]) -> usize
 pub fn verify(public: &[u8; 97], message: &[u8], der: &[u8]) -> bool
     ensures value { result ≡ verify_der_rcb public.now message.now der.now }
     ensures twin { RcbLaws → result ≡ ecdsa.verify_der public.now message.now der.now }
+    ensures affine { result ≡ ecdsa.verify_der public.now message.now der.now }
 {
     p384::ecdsa::verify_der(public, message, der)
 }

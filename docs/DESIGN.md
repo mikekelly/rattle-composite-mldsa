@@ -19,11 +19,13 @@ share, private to the crate), `composite_mldsa/src/mldsa87_ed448.rt`,
 private to the crate) and `composite_mldsa/specs/Lib.antt` (what the contracts cite, as
 `specs.NAME`). From rattle-ed448 they cite `public_key_proj`, `sign_proj` and `verify_proj`
 (`ed448/specs/Api.antt` there), its specification of its code; `twin.public_key`, `twin.sign`
-and `twin.verify` (`ed448spec/specs/Ed448.antt`), its twin of RFC 8032; and its hypothesis
-`EdwardsLaws` (`ed448/lemmas/Twin.antt`). From rattle-p384 they cite `public_key_rcb`,
+and `twin.verify` (`ed448spec/specs/Ed448.antt`), its twin of RFC 8032; and `EdwardsLaws`
+(`ed448/lemmas/Twin.antt`), its group law, once a hypothesis and now a theorem there
+(`edwards-laws`, `ed448/lemmas/Laws.antt`). From rattle-p384 they cite `public_key_rcb`,
 `sign_rcb` and `verify_der_rcb` (`p384/specs/`), its specification of its code; `p384.public_key`,
 `ecdsa.sign`, `ecdsa.verify_der` and `ecdsa.der_of_raw` (`p384spec/specs/`), its P-384 and
-ECDSA twin; and its hypothesis `RcbLaws` (`p384/lemmas/Twin.antt`). From rattle-sha3 they cite
+ECDSA twin; and `RcbLaws` (`p384/lemmas/Twin.antt`), likewise a theorem there now (`rcb-laws`,
+`p384/lemmas/Laws.antt`). From rattle-sha3 they cite
 `fips.shake256`, its twin of FIPS 202, and from rattle-sha2 `sha2.sha512`, its twin of HACL*'s
 specification of FIPS 180-4.
 
@@ -64,9 +66,10 @@ assemble_signature   ensures (result, s.new) ≡ specs.signed 4741 ok mldsaSig (
 assemble_verdict     ensures result ≡ (ok && verify_proj (drop 2592 pk) M' [] (drop 4627 s))
 ```
 
-each with a second clause, `twin`, which is the same with `EdwardsLaws →` in front
-and rattle-ed448's twin in place of its specification of its code. The entry points have
-the same contracts with ML-DSA's outputs bound by an existential, for example
+each with an `affine` clause, the same with rattle-ed448's twin in place of its specification
+of its code, and a `twin` clause, which is the `affine` one with `EdwardsLaws →` in front, as it
+was stated while that was a hypothesis. The entry points have the same contracts with ML-DSA's
+outputs bound by an existential, for example
 
 ```
 sign ensures value { (mldsa_ok : Bool) × (mldsa_sig : List ℕ) × (length mldsa_sig ≡ 4627)
@@ -91,14 +94,20 @@ into a goal; an earlier version of this crate stated these facts with `prove!`s.
 
 ### Two levels for Ed448
 
-rattle-ed448 (at `d924d6b`) proves, unconditionally, that its functions compute
+rattle-ed448 (at `b549616`) proves, unconditionally, that its functions compute
 `public_key_proj`, `sign_proj` and `verify_proj`: RFC 8032's procedures with the point
 arithmetic as its code does it, in projective coordinates, and with SHAKE256 by rattle-sha3's
 proved contracts, so FIPS 202's. It proves that those equal its twin of RFC 8032 (affine) given
-one hypothesis, `EdwardsLaws`: the formulas of RFC 8032 §5.2.4 compute the affine group law,
-completely, on points of the curve. It does not prove the hypothesis. Every contract here that
-mentions Ed448 has a `value` clause with the specification of its code, which holds
-unconditionally, and a `twin` clause, which holds if `EdwardsLaws` does.
+`EdwardsLaws`: the formulas of RFC 8032 §5.2.4 compute the affine group law, completely, on
+points of the curve. That was a hypothesis; it is now a theorem there (`edwards-laws`, from p
+prime and d not a square), and each of its functions has an `affine` clause, its twin's answer
+with no premise. Every contract here that mentions Ed448 has three clauses: `value`, with the
+specification of its code; `affine`, with its twin, from rattle-ed448's `affine` clauses; and
+`twin`, the `affine` one with the premise `EdwardsLaws`, kept word for word as it was stated
+while that was a hypothesis, so that a caller citing it builds unchanged. All three hold for
+every input. What rattle-ed448 leaves open, the order 4L of the curve's group, concerns how
+RFC 8032 §5.2.7's verification equation, which its twin follows as written, relates to its
+Appendix A's; nothing here rests on it.
 
 ## RFC 10073 §2.2: Prefix, Label, ctx and M'
 
@@ -282,11 +291,12 @@ composite, and which the tests check.
 
 **Proofs.** The contracts have the same two levels as for Ed448: a `value` clause by
 rattle-p384's specification of its code (the complete RCB formulas in projective coordinates),
-which holds unconditionally, and a `twin` clause by its P-384 and ECDSA twin, given `RcbLaws`.
-rattle-p384 states and does not prove `RcbLaws`; reading its twin's scalar multiplication as
-SEC 1's also takes `GroupLaws`, and reading its twin as the standards takes p and n prime (for
-its inversion by Fermat's little theorem), as its README says. ML-DSA's half is existential, as
-for Ed448.
+and an `affine` clause by its P-384 and ECDSA twin, both unconditional, with a `twin` clause
+that is the `affine` one given `RcbLaws`, kept as it was. rattle-p384 (at `32cf158`) proves
+`RcbLaws` (`rcb-laws`), and what reading its twin as the standards takes: `GroupLaws`
+(`group-laws`: closure and associativity, so that its window is SEC 1's kP), and p and n prime
+(`p-prime`, `n-prime`, for its inversions by Fermat's little theorem). ML-DSA's half is
+existential, as for Ed448.
 
 **Tests.** Appendix E's two ECDSA-P384 vectors: pk from sk, `privatekey` gives sk back, s and
 sWithContext verify with their own contexts only and not over another message, and the

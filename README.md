@@ -32,14 +32,11 @@ claimed. Everything about ML-DSA's values is tested only, not proved. Read
   for SHAKE256 and rattle-sha2's twin of HACL*'s specification of FIPS 180-4 for SHA-512; where
   each part of the keys and signatures lies; the ECDSA private key's encoding (RFC 5915's
   ECPrivateKey), and that reading it gives back what writing it was given; the Ed448 and ECDSA
-  parts, by rattle-ed448's and rattle-p384's specifications of their code; the outcomes; that
-  a context longer than 255 octets is refused; and that every failure leaves the signature all
-  zero.
-- **Proved given the components' hypotheses**, which they do not prove: that the Ed448 parts
-  are those of rattle-ed448's twin of RFC 8032, given `EdwardsLaws`; and that the ECDSA parts
-  are those of rattle-p384's twin of FIPS 186-5 and RFC 6979, given `RcbLaws`. Reading
-  rattle-p384's twin as SEC 1's scalar multiplication also takes its `GroupLaws`, and as the
-  standards, that p and n are prime (see its README).
+  parts, both by rattle-ed448's and rattle-p384's specifications of their code and by their
+  twins of RFC 8032 and of FIPS 186-5 with RFC 6979, whose group laws (`EdwardsLaws`,
+  `RcbLaws`, `GroupLaws`, p and n prime) those libraries prove at the commits used here; the
+  outcomes; that a context longer than 255 octets is refused; and that every failure leaves the
+  signature all zero.
 - **Tested only**: everything about ML-DSA's values. rattle-mldsa's public functions have no
   functional contract yet, so the contracts here say only that some ML-DSA key, signature and
   verdict of the right length are there; that they are what ML-DSA gave for the proved inputs,

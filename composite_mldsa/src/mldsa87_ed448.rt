@@ -75,6 +75,9 @@ fn assemble_public_key(vk: &[u8; 2592], private_key: &[u8; 89], public: &mut [u8
     ensures twin {
         EdwardsLaws → public.new ≡ vk.now ++ twin.public_key (drop 32 private_key.now)
     }
+    ensures affine {
+        public.new ≡ vk.now ++ twin.public_key (drop 32 private_key.now)
+    }
 {
     let mut ed_secret = [0u8; 57];
     ed_secret.copy_from_slice(private_key.split_at(32).1);
@@ -94,6 +97,10 @@ fn assemble_signature(mldsa_ok: bool, mldsa_sig: &[u8; 4627], private_key: &[u8;
     }
     ensures twin {
         EdwardsLaws → (result, signature.new)
+        ≡ specs.signed 4741 mldsa_ok mldsa_sig.now (twin.sign (drop 32 private_key.now) mprime.now [])
+    }
+    ensures affine {
+        (result, signature.new)
         ≡ specs.signed 4741 mldsa_ok mldsa_sig.now (twin.sign (drop 32 private_key.now) mprime.now [])
     }
 {
@@ -125,6 +132,9 @@ fn assemble_verdict(mldsa_ok: bool, public: &[u8; 2649], mprime: &[u8], signatur
         EdwardsLaws →
         result ≡ (mldsa_ok && twin.verify (drop 2592 public.now) mprime.now [] (drop 4627 signature.now))
     }
+    ensures affine {
+        result ≡ (mldsa_ok && twin.verify (drop 2592 public.now) mprime.now [] (drop 4627 signature.now))
+    }
 {
     let mut ed_public = [0u8; 57];
     ed_public.copy_from_slice(public.split_at(2592).1);
@@ -144,6 +154,9 @@ pub fn public_key(private_key: &[u8; 89], public: &mut [u8; 2649])
     }
     ensures twin {
         EdwardsLaws →
+        (vk : List ℕ) × (length vk ≡ 2592) × (public.new ≡ vk ++ twin.public_key (drop 32 private_key.now))
+    }
+    ensures affine {
         (vk : List ℕ) × (length vk ≡ 2592) × (public.new ≡ vk ++ twin.public_key (drop 32 private_key.now))
     }
 {
@@ -170,6 +183,12 @@ pub fn sign(private_key: &[u8; 89], message: &[u8], context: &[u8], randomness: 
     }
     ensures twin {
         EdwardsLaws →
+        (mldsa_ok : Bool) × (mldsa_sig : List ℕ) × (length mldsa_sig ≡ 4627)
+        × ((result, signature.new)
+            ≡ specs.sign_outcome 4741 context.now mldsa_ok mldsa_sig
+                (twin.sign (drop 32 private_key.now) (specs.mprime_mldsa87_ed448 context.now message.now) []))
+    }
+    ensures affine {
         (mldsa_ok : Bool) × (mldsa_sig : List ℕ) × (length mldsa_sig ≡ 4627)
         × ((result, signature.new)
             ≡ specs.sign_outcome 4741 context.now mldsa_ok mldsa_sig
@@ -205,6 +224,12 @@ pub fn verify(public: &[u8; 2649], message: &[u8], context: &[u8], signature: &[
     }
     ensures twin {
         EdwardsLaws →
+        (mldsa_ok : Bool)
+        × (result ≡ specs.verify_outcome context.now mldsa_ok
+            (twin.verify (drop 2592 public.now) (specs.mprime_mldsa87_ed448 context.now message.now) []
+                (drop 4627 signature.now)))
+    }
+    ensures affine {
         (mldsa_ok : Bool)
         × (result ≡ specs.verify_outcome context.now mldsa_ok
             (twin.verify (drop 2592 public.now) (specs.mprime_mldsa87_ed448 context.now message.now) []

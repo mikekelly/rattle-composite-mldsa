@@ -2,7 +2,9 @@
 
 The three algorithms' functions, what each returns, what a caller has to supply, and RFC 10073's
 security considerations in brief. The [README](../README.md) has the signatures at a glance;
-[CLAIMS.md](CLAIMS.md) says which of the statements below are proved and which are tested.
+[CLAIMS.md](CLAIMS.md) says which of the statements below are proved and which are tested. In
+short: what they say of ML-DSA's values (its key, its signature, its verdict) is tested only;
+the rest, the Ed448 and ECDSA halves against their standards' twins included, is proved.
 
 ## The API
 

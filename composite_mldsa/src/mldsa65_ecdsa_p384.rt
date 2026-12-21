@@ -105,6 +105,12 @@ fn assemble_public_key(vk: &[u8; 1952], private_key: &[u8; 96], public: &mut [u8
         | some q ↦ (result ≡ true) × (public.new ≡ vk.now ++ q)
         ]
     }
+    ensures affine {
+        elim (specs.ecdsa_public_twin (drop 32 private_key.now)) [
+          none ↦ (result ≡ false) × (public.new ≡ replicate 2049 0)
+        | some q ↦ (result ≡ true) × (public.new ≡ vk.now ++ q)
+        ]
+    }
 {
     let key = ecdsa_private(private_key);
     let mut q = [0u8; 97];
@@ -127,6 +133,10 @@ fn assemble_signature(mldsa_ok: bool, mldsa_sig: &[u8; 3309], private_key: &[u8;
     }
     ensures twin {
         RcbLaws → (result, signature.new, signature_length.new)
+        ≡ specs.signed_der 3413 mldsa_ok mldsa_sig.now (specs.ecdsa_sign_twin (drop 32 private_key.now) mprime.now)
+    }
+    ensures affine {
+        (result, signature.new, signature_length.new)
         ≡ specs.signed_der 3413 mldsa_ok mldsa_sig.now (specs.ecdsa_sign_twin (drop 32 private_key.now) mprime.now)
     }
 {
@@ -160,6 +170,9 @@ fn assemble_verdict(mldsa_ok: bool, public: &[u8; 2049], mprime: &[u8], signatur
     }
     ensures twin {
         RcbLaws →
+        result ≡ (mldsa_ok && ecdsa.verify_der (drop 1952 public.now) mprime.now (drop 3309 signature.now))
+    }
+    ensures affine {
         result ≡ (mldsa_ok && ecdsa.verify_der (drop 1952 public.now) mprime.now (drop 3309 signature.now))
     }
 {
@@ -202,6 +215,13 @@ pub fn public_key(private_key: &[u8; 96], public: &mut [u8; 2049]) -> bool
           | some q ↦ (result ≡ true) × (public.new ≡ vk ++ q)
           ]
     }
+    ensures affine {
+        (vk : List ℕ) × (length vk ≡ 1952)
+        × elim (specs.ecdsa_public_twin (drop 32 private_key.now)) [
+            none ↦ (result ≡ false) × (public.new ≡ replicate 2049 0)
+          | some q ↦ (result ≡ true) × (public.new ≡ vk ++ q)
+          ]
+    }
 {
     let seed = mldsa_seed(private_key);
     let mut signing_key = [0u8; 4032];
@@ -227,6 +247,12 @@ pub fn sign(private_key: &[u8; 96], message: &[u8], context: &[u8], randomness: 
     }
     ensures twin {
         RcbLaws →
+        (mldsa_ok : Bool) × (mldsa_sig : List ℕ) × (length mldsa_sig ≡ 3309)
+        × ((result, signature.new, signature_length.new)
+            ≡ specs.sign_outcome_der 3413 context.now mldsa_ok mldsa_sig
+                (specs.ecdsa_sign_twin (drop 32 private_key.now) (specs.mprime_mldsa65_ecdsa_p384 context.now message.now)))
+    }
+    ensures affine {
         (mldsa_ok : Bool) × (mldsa_sig : List ℕ) × (length mldsa_sig ≡ 3309)
         × ((result, signature.new, signature_length.new)
             ≡ specs.sign_outcome_der 3413 context.now mldsa_ok mldsa_sig
@@ -264,6 +290,12 @@ pub fn verify(public: &[u8; 2049], message: &[u8], context: &[u8], signature: &[
     }
     ensures twin {
         RcbLaws →
+        (mldsa_ok : Bool)
+        × (result ≡ specs.verify_outcome_der context.now 3317 3413 signature.now mldsa_ok
+            (ecdsa.verify_der (drop 1952 public.now) (specs.mprime_mldsa65_ecdsa_p384 context.now message.now)
+                (drop 3309 signature.now)))
+    }
+    ensures affine {
         (mldsa_ok : Bool)
         × (result ≡ specs.verify_outcome_der context.now 3317 3413 signature.now mldsa_ok
             (ecdsa.verify_der (drop 1952 public.now) (specs.mprime_mldsa65_ecdsa_p384 context.now message.now)
