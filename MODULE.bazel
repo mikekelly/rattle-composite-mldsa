@@ -14,8 +14,7 @@ local_path_override(
     path = "../rattle/rattle",
 )
 
-# The components, from GitHub at pinned commits, but for rattle-ed448 and rattle-p384 (below).
-# A root module's overrides decide the version of each module for the whole graph: rattle-ed448
+# The components, from GitHub at pinned commits. A root module's overrides decide the version of each module for the whole graph: rattle-ed448
 # pins this rattle-sha3 too, and rattle-mldsa pins an older one (4a6ba8d) and builds with this
 # one; rattle-p384 pins this rattle-sha2.
 bazel_dep(name = "rattle_mldsa")
@@ -25,13 +24,13 @@ git_override(
     remote = "https://github.com/mikekelly/rattle-mldsa.git",
 )
 
-# A development state, to be replaced by a git_override at rattle-ed448's published commit at
-# publication: its sibling worktree on branch `roadmap`, at b549616 (EdwardsLaws proved, and
-# the `affine` clauses), not yet published.
+# rattle-ed448 at b549616, on its branch `roadmap` (EdwardsLaws proved, and the `affine`
+# clauses).
 bazel_dep(name = "rattle_ed448")
-local_path_override(
+git_override(
     module_name = "rattle_ed448",
-    path = "../rattle-ed448-roadmap",
+    commit = "b54961643988ccb9aed80e916afd2c6ebfd58cb1",
+    remote = "https://github.com/mikekelly/rattle-ed448.git",
 )
 
 bazel_dep(name = "rattle_sha3")
@@ -41,14 +40,13 @@ git_override(
     remote = "https://github.com/mikekelly/rattle-sha3.git",
 )
 
-# P-384 and its ECDSA with SHA-384, for the two ECDSA-P384 algorithms. A development state, to
-# be replaced by a git_override at rattle-p384's published commit at publication: its sibling
-# worktree on branch `roadmap`, at 32cf158 (RcbLaws and GroupLaws proved, and the `affine`
-# clauses), not yet published.
+# P-384 and its ECDSA with SHA-384, for the two ECDSA-P384 algorithms: rattle-p384 at 32cf158,
+# on its branch `roadmap` (RcbLaws and GroupLaws proved, and the `affine` clauses).
 bazel_dep(name = "rattle_p384")
-local_path_override(
+git_override(
     module_name = "rattle_p384",
-    path = "../rattle-p384-roadmap",
+    commit = "32cf15836bdecb335224cd28ae69063468d3188a",
+    remote = "https://github.com/mikekelly/rattle-p384.git",
 )
 
 # SHA-512, the ECDSA-P384 algorithms' PH, and the SHA-384 and HMAC under rattle-p384's ECDSA.
