@@ -78,8 +78,10 @@ python3 -I tests/openssl.py bazel-bin/cli/compositecli 10 1   # rounds, seed; ne
 python3 -I tests/protocol.py bazel-bin/cli/compositecli
 ```
 
-Bazel fetches the component libraries at the commits pinned in `MODULE.bazel`. On success the
-build exits 0, `vectors.py` reports 55 checks and `openssl.py` 1,082, each ending `all passed`,
+Bazel fetches the component libraries at the commits pinned in `MODULE.bazel`, but for
+rattle-ed448 and rattle-p384, which this development state takes from sibling checkouts of
+their unpublished `roadmap` branches ([docs/REPRODUCING.md](docs/REPRODUCING.md) names the
+commits). On success the build exits 0, `vectors.py` reports 55 checks and `openssl.py` 1,082, each ending `all passed`,
 and `protocol.py` ends `0 failures`. [docs/REPRODUCING.md](docs/REPRODUCING.md) has the
 compiler's build steps, the pins, the timings and the driver's SHA-256.
 

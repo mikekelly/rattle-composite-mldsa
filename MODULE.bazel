@@ -14,9 +14,10 @@ local_path_override(
     path = "../rattle/rattle",
 )
 
-# The components, from GitHub at pinned commits. A root module's overrides decide the version
-# of each module for the whole graph: rattle-ed448 pins this rattle-sha3 too, and rattle-mldsa
-# pins an older one (4a6ba8d) and builds with this one; rattle-p384 pins this rattle-sha2.
+# The components, from GitHub at pinned commits, but for rattle-ed448 and rattle-p384 (below).
+# A root module's overrides decide the version of each module for the whole graph: rattle-ed448
+# pins this rattle-sha3 too, and rattle-mldsa pins an older one (4a6ba8d) and builds with this
+# one; rattle-p384 pins this rattle-sha2.
 bazel_dep(name = "rattle_mldsa")
 git_override(
     module_name = "rattle_mldsa",
@@ -24,11 +25,13 @@ git_override(
     remote = "https://github.com/mikekelly/rattle-mldsa.git",
 )
 
+# A development state, to be replaced by a git_override at rattle-ed448's published commit at
+# publication: its sibling worktree on branch `roadmap`, at b549616 (EdwardsLaws proved, and
+# the `affine` clauses), not yet published.
 bazel_dep(name = "rattle_ed448")
-git_override(
+local_path_override(
     module_name = "rattle_ed448",
-    commit = "d924d6beec7ee4d4f8209c1fe62382ab2d6d6ab7",
-    remote = "https://github.com/mikekelly/rattle-ed448.git",
+    path = "../rattle-ed448-roadmap",
 )
 
 bazel_dep(name = "rattle_sha3")
@@ -38,19 +41,23 @@ git_override(
     remote = "https://github.com/mikekelly/rattle-sha3.git",
 )
 
-# P-384 and its ECDSA with SHA-384, for the two ECDSA-P384 algorithms.
+# P-384 and its ECDSA with SHA-384, for the two ECDSA-P384 algorithms. A development state, to
+# be replaced by a git_override at rattle-p384's published commit at publication: its sibling
+# worktree on branch `roadmap`, at 32cf158 (RcbLaws and GroupLaws proved, and the `affine`
+# clauses), not yet published.
 bazel_dep(name = "rattle_p384")
-git_override(
+local_path_override(
     module_name = "rattle_p384",
-    commit = "17df049f718de2033c0fbdf24a282bbfbac42d00",
-    remote = "https://github.com/mikekelly/rattle-p384.git",
+    path = "../rattle-p384-roadmap",
 )
 
 # SHA-512, the ECDSA-P384 algorithms' PH, and the SHA-384 and HMAC under rattle-p384's ECDSA.
+# 917a2f2, as rattle-jose, rattle-cat and rattle-p384 at 32cf158 pin it: it adds SHA-256 to
+# c8a2f37, and leaves SHA-384, SHA-512 and HMAC as they were.
 bazel_dep(name = "rattle_sha2")
 git_override(
     module_name = "rattle_sha2",
-    commit = "c8a2f372bf1d2ef11ce38808f30d88265876072d",
+    commit = "917a2f28aa20026a19ffb1c5fb2e102ed3e6b0c3",
     remote = "https://github.com/mikekelly/rattle-sha2.git",
 )
 
