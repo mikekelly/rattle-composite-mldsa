@@ -22,7 +22,7 @@ rattle-mlkem and the hybrid key-exchange repositories
     (MIT, Copyright (c) 2026 Mike Kelly).
 
 Standards and test vectors
-  README.md, docs/DESIGN.md and the tests cite RFC 10073 (Copyright (c) 2026 IETF Trust and the
+  README.md, the files under docs/ and the tests cite RFC 10073 (Copyright (c) 2026 IETF Trust and the
   persons identified as the document authors, under the IETF Trust's Legal Provisions Relating
   to IETF Documents, https://trustee.ietf.org/license-info), paraphrasing it with short
   quotations. Its Appendix E test vectors are not included: tests/vectors.py reads a copy that

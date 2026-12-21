@@ -153,7 +153,7 @@ from random private keys.
   ML-DSA.Sign (FIPS 204 Algorithm 2) draws its randomness rnd from a random bit generator, the
   hedged variant; FIPS 204 also allows the optional deterministic variant, rnd = 0. The RFC does
   not choose; this API takes rnd from the caller, as rattle-mldsa does, so either can be had,
-  and the README recommends the hedged variant, with fresh rnd for each signature.
+  and `docs/USAGE.md` recommends the hedged variant, with fresh rnd for each signature.
 - Step 5, an error from either component is an error: `MldsaFailed` (rattle-mldsa's
   `SigningError`: its rejection loop ran out of attempts, or the expanded key fails its key
   policy) or `TraditionalFailed` (Ed448 refuses only a context longer than 255 octets, so never
@@ -206,7 +206,7 @@ and 4741 octets); the contracts state where each part lies.
 bits of security strength for ML-DSA-87, and, ideally, for hedged signing's rnd from one too;
 RFC 8032 §5.2.5 asks for the Ed448 key to be cryptographically secure random data; and §10.2,
 for FIPS certification, asks for the seed straight from a FIPS-approved DRBG. None of this can
-be enforced by a function of its inputs: the README's deployment notes state it for callers,
+be enforced by a function of its inputs: the deployment notes in `docs/USAGE.md` state it for callers,
 with the security considerations of §9. Like rattle-mldsa, this library is a component for
 building a module, not a module.
 
@@ -307,4 +307,4 @@ octets changed, d = 0, d = n), with d = n − 1 accepted.
 
 - The other algorithms of RFC 10073 (RSA, P-256, P-521, brainpool, Ed25519), the X.509 and
   ASN.1 encodings of §5 and §7, and external pre-hashing (§10.5).
-- Constant time, and the erasure of secrets: neither is claimed (README).
+- Constant time, and the erasure of secrets: neither is claimed (`docs/CLAIMS.md`).

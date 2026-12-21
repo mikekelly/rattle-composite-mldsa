@@ -6,7 +6,7 @@ file as read on 20 December 2026:
 - RFC 10073 (M. Ounsworth, J. Gray, M. Pala, J. Klaußner, S. Fluhrer, "Composite
   Module-Lattice-Based Digital Signature Algorithm (ML-DSA) for Use in X.509 Public Key
   Infrastructure", November 2026), https://www.rfc-editor.org/rfc/rfc10073.txt. Not
-  included; `docs/DESIGN.md` and the README paraphrase it, with section numbers and short
+  included; the README and the files under `docs/` paraphrase it, with section numbers and short
   quotations.
 - Its Appendix E test vectors, which lamps-wg/draft-composite-sigs publishes unwrapped as
   `src/testvectors.json` at commit f0627ab34acfe1aee0abce4bee91ed2b577eab76:

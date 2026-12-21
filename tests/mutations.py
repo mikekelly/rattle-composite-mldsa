@@ -1,10 +1,10 @@
-"""The planted bugs of README.md, as exact patches: applies bug N to the working tree.
+"""The planted bugs of docs/TESTING.md, as exact patches: applies bug N to the working tree.
 
     python3 -I tests/mutations.py N      # then build and test; restore with
     git checkout -- composite_mldsa cli
 
-Each replacement must match exactly once, or nothing is written. To measure a bug as README.md
-does: apply it, run `bazel build //composite_mldsa //cli:compositecli` (the proofs: it should
+Each replacement must match exactly once, or nothing is written. To measure a bug as
+docs/TESTING.md does: apply it, run `bazel build //composite_mldsa //cli:compositecli` (the proofs: it should
 fail, but for bug 6), then, for the tests, add `proved = False,` to the `rattle_library` in
 composite_mldsa/BUILD.bazel and to the `rattle_binary` in cli/BUILD.bazel (a build without
 proofs, never committed), build //cli:compositecli, and run tests/vectors.py and
