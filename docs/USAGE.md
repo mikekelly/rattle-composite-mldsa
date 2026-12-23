@@ -50,8 +50,9 @@ The sizes are ML-DSA-65's, then ML-DSA-87's.
   ECPrivateKey of the ECDSA private key d, in DER, with secp384r1's OID and without the public
   key: `30 3E 02 01 01 04 30 ‖ d ‖ A0 07 06 05 2B 81 04 00 22`. `private_key` writes it from the
   seed and any 48 octets d: whether d is in [1, n − 1] is checked when the key is used.
-  Reading it accepts exactly these octets, for any d, and refuses every other encoding. That
-  is the canonical composite form that RFC 10073 §4 specifies, and deliberately nothing else:
+  The reader is proved to accept exactly the writer's outputs. All 48 octets of d,
+  including leading zeros, survive the round trip. Re-encoding the recovered d gives the
+  original 64 octets of tradSK. This is the canonical composite form of RFC 10073 §4.
   RFC 10073 §10.6 encourages lenient parsing of the traditional key, and RFC 5915 has the
   publicKey field and BER encodings, but this library accepts neither, so an ECPrivateKey from
   another tool may have to be converted first ([DESIGN.md](DESIGN.md)).

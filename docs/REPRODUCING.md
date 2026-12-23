@@ -67,6 +67,15 @@ cores with a disk cache that held Rattle's libraries and the components' proofs,
 it builds has SHA-256 `ee150d370e706d53f215076bf6d019ff5cd2ee4ea54e93f6fa0d8b9c54dcd87d`. The
 three test scripts take about 4 s together, with 10 rounds, and pass: 55 checks, 1,082 checks,
 and 249 malformed requests and 39 edge cases with 0 failures, against OpenSSL 3.5.5.
+
+On 23 December 2026, after adding the `canonical` clause and the boundary checks for d, the
+build with the Git pins in `MODULE.bazel` passed again (`bazel --batch build --jobs=1 //...`,
+8.3 s with cached proofs). The driver SHA-256 was unchanged,
+`ee150d370e706d53f215076bf6d019ff5cd2ee4ea54e93f6fa0d8b9c54dcd87d`. All 55 vector
+checks and 1,094 OpenSSL 3.5.5 checks passed with 10 rounds and seed 1. The protocol suite
+reported zero failures for 249 malformed requests, 39 well-formed edge cases and one
+input error. The proof failure for [bug 14](TESTING.md#planted-bugs) was measured separately.
+
 Settings for one machine, such as `--jobs`, go in an untracked `user.bazelrc`.
 
 A successful run ends each test script with a summary line and exit status 0:

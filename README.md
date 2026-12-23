@@ -30,19 +30,18 @@ claimed. Everything about ML-DSA's values is tested only, not proved. Read
 - **Proved, unconditionally** (AnTT; no axioms): the message representative
   M' = Prefix ‖ Label ‖ len(ctx) ‖ ctx ‖ PH(M), exactly, with rattle-sha3's twin of FIPS 202
   for SHAKE256 and rattle-sha2's twin of HACL*'s specification of FIPS 180-4 for SHA-512; where
-  each part of the keys and signatures lies; the ECDSA private key's encoding (RFC 5915's
-  ECPrivateKey), and that reading it gives back what writing it was given; the Ed448 and ECDSA
-  parts, both by rattle-ed448's and rattle-p384's specifications of their code and by their
-  twins of RFC 8032 and of FIPS 186-5 with RFC 6979, whose group laws (`EdwardsLaws`,
-  `RcbLaws`, `GroupLaws`, p and n prime) those libraries prove at the commits used here; the
-  outcomes; that a context longer than 255 octets is refused; and that every failure leaves the
-  signature all zero.
+  each part of the keys and signatures lies. The ECDSA private key reader recovers all 48
+  octets of d from the RFC 5915 ECPrivateKey that the writer produces. Re-encoding the d
+  from any accepted input reproduces that input byte for byte. The Ed448 and ECDSA
+  parts are proved both by rattle-ed448's and rattle-p384's specifications of their code
+  and by their twins of RFC 8032 and of FIPS 186-5 with RFC 6979. Those libraries prove
+  the group laws (`EdwardsLaws`, `RcbLaws`, `GroupLaws`) and rattle-p384 proves p and n
+  prime at the commits used here. The proofs also cover the outcomes, refusal of contexts
+  longer than 255 octets and zeroing of the signature on every failure.
 - **Tested only**: everything about ML-DSA's values. rattle-mldsa's public functions have no
   functional contract yet, so the contracts here say only that some ML-DSA key, signature and
   verdict of the right length are there; that they are what ML-DSA gave for the proved inputs,
-  and that they are FIPS 204's, rests on reading one call each and on the tests. That reading
-  the ECDSA private key accepts nothing but the encoding of some key is read from its
-  definition and tested, not proved.
+  and that they are FIPS 204's, rests on reading one call each and on the tests.
 - **Interoperability, tested**: RFC 10073's own test vectors (Appendix E), a byte-for-byte
   comparison with the composites that OpenSSL 3.5's ML-DSA, Ed448 and ECDSA make, and negative
   cases, all run on the verified test driver, and all pass.
@@ -77,7 +76,7 @@ python3 -I tests/protocol.py bazel-bin/cli/compositecli
 
 Bazel fetches the component libraries at the commits pinned in `MODULE.bazel`; rattle-ed448
 and rattle-p384 at commits of their `roadmap` branches ([docs/REPRODUCING.md](docs/REPRODUCING.md)
-names the commits). On success the build exits 0, `vectors.py` reports 55 checks and `openssl.py` 1,082, each ending `all passed`,
+names the commits). On success the build exits 0, `vectors.py` reports 55 checks and `openssl.py` 1,094, each ending `all passed`,
 and `protocol.py` ends `0 failures`. [docs/REPRODUCING.md](docs/REPRODUCING.md) has the
 compiler's build steps, the pins, the timings and the driver's SHA-256.
 
@@ -117,7 +116,7 @@ line protocol is described at the top of `cli/src/main.rt`.
 |---|---|
 | [docs/CLAIMS.md](docs/CLAIMS.md) | The [verification status](docs/CLAIMS.md#verification-status) in full, [how the proofs are put together](docs/CLAIMS.md#how-the-proofs-are-put-together), the [claims table](docs/CLAIMS.md#the-claims-table), and [what to trust](docs/CLAIMS.md#what-to-trust) |
 | [docs/USAGE.md](docs/USAGE.md) | [The API](docs/USAGE.md#the-api) of each algorithm, the [deployment notes](docs/USAGE.md#deployment-notes) (key generation, signing randomness, timing) and the [security notes from RFC 10073 §9](docs/USAGE.md#security-notes-from-rfc-10073-9) |
-| [docs/TESTING.md](docs/TESTING.md) | What [the tests](docs/TESTING.md#the-tests) check, with their counts, and the [planted bugs](docs/TESTING.md#planted-bugs): thirteen bugs, and whether the proof and each test suite caught them |
+| [docs/TESTING.md](docs/TESTING.md) | What [the tests](docs/TESTING.md#the-tests) check, with their counts, and the [planted bugs](docs/TESTING.md#planted-bugs): fourteen bugs, and whether the proof and each test suite caught them |
 | [docs/REPRODUCING.md](docs/REPRODUCING.md) | Building Rattle's compiler, the pinned commits, the commands, and the measured times and hashes |
 | [docs/DESIGN.md](docs/DESIGN.md) | RFC 10073, requirement by requirement, against the code and its contracts |
 | [SOURCES.md](SOURCES.md) | The standards and test vectors cited and read, with their SHA-256 |
@@ -133,7 +132,7 @@ line protocol is described at the top of `cli/src/main.rt`.
 | `composite_mldsa/src/ecdsa_p384.rt` | Their ECDSA half, private to the crate: the ECPrivateKey's encoding and reading, and rattle-p384's public key, signature (as DER) and verification |
 | `composite_mldsa/src/lib.rt` | The crate's root and `SignOutcome` |
 | `composite_mldsa/specs/Lib.antt` | What the contracts cite: Prefix, M', the Labels, the ECPrivateKey, the outcome of signing and verification as functions of the components' results |
-| `composite_mldsa/proofs/` | The answers that the default tactic leaves: the append loop's invariant and end, the long context's witnesses, and the ECDSA algorithms' witnesses for ML-DSA's outputs |
+| `composite_mldsa/proofs/` | The ECPrivateKey lemmas in `Encoding.antt`, the append loop's invariant and end, the long context's witnesses and the ECDSA algorithms' witnesses for ML-DSA's outputs |
 | `cli/` | The test driver: a proved program, whose verdict covers the executable that the tests run |
 | `tests/` | The RFC vector, OpenSSL and protocol tests, and the planted bugs (`mutations.py`) |
 | `docs/DESIGN.md` | RFC 10073, requirement by requirement, against the code |

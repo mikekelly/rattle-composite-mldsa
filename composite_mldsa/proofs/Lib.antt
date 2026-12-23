@@ -21,6 +21,8 @@ from Rattle.composite_mldsa.crate.needs use
     mldsa87_ecdsa_p384-sign-returns-then-len-gt255-clause-affine-goal
 from native.List use take-length
 
+pub mod Encoding
+
 pub ruleset default_tactic = (auto, with_elements, with_lists, take_next, append_assoc, append-nil, elements, lengths)
 
 -- A context longer than 255 octets: the outcome is the same whatever ML-DSA would have given,

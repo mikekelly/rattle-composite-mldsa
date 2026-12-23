@@ -7,25 +7,25 @@ code.
 
 ## Verification status
 
-- **Proved, unconditionally** (AnTT, Rattle's proof assistant; no axioms): the message
-  representative M' = Prefix ‖ Label ‖ len(ctx) ‖ ctx ‖ PH(M), exactly, with rattle-sha3's twin
-  of FIPS 202 for SHAKE256 and rattle-sha2's twin of HACL*'s specification of FIPS 180-4 for
-  SHA-512; where each part of the keys and signatures lies, including the seed, verification
-  key and signature that the code cuts out for ML-DSA, and the variable length of the ECDSA
-  algorithms' signatures; the ECDSA private key's encoding (RFC 5915's ECPrivateKey), and that
-  reading it gives back what writing it was given; the Ed448 and ECDSA parts, both by
-  rattle-ed448's and rattle-p384's specifications of their code and by their twins, of RFC 8032
-  and of FIPS 186-5 with RFC 6979 (the `affine` clauses); the outcomes; that a context longer
-  than 255 octets is refused; and that every failure leaves the signature all zero. The twins' group laws, which these rested on as hypotheses (`EdwardsLaws`,
-  `RcbLaws`, and for reading rattle-p384's twin as SEC 1's scalar multiplication, `GroupLaws`
-  and p and n prime), are theorems in rattle-ed448 and rattle-p384 at the commits used here.
+- **Proved, unconditionally** (AnTT, Rattle's proof assistant, no axioms). The message
+  representative is exactly M' = Prefix ‖ Label ‖ len(ctx) ‖ ctx ‖ PH(M), with rattle-sha3's
+  twin of FIPS 202 for SHAKE256 and rattle-sha2's twin of HACL*'s specification of FIPS 180-4
+  for SHA-512. The proofs cover the layout of keys and signatures, including the seed,
+  verification key and signature that the code cuts out for ML-DSA and the variable length
+  of the ECDSA algorithms' signatures. Both directions of the RFC 5915 encoding are proved.
+  Reading the writer's ECPrivateKey recovers d, and writing the d from any accepted input
+  reproduces that input. The proofs cover the Ed448 and ECDSA parts, both by rattle-ed448's
+  and rattle-p384's specifications of their code and by their twins of RFC 8032 and of
+  FIPS 186-5 with RFC 6979 (the `affine` clauses). They also cover the outcomes, refusal
+  of contexts longer than 255 octets and zeroing of the signature on every failure. The
+  pinned versions of rattle-ed448 and rattle-p384 prove `EdwardsLaws` and `RcbLaws`.
+  The latter library also proves `GroupLaws` and primality of p and n.
 - **Tested only**: everything about ML-DSA. rattle-mldsa's public functions have no functional
   contract yet, so the contracts here say only that some ML-DSA key, signature and verdict of
   the right length are there; that they are what ML-DSA gave for the proved inputs, and that
   they are FIPS 204's, rests on reading one call each and on the tests: RFC 10073's own test
   vectors, a byte-for-byte comparison with the composites that OpenSSL 3.5's ML-DSA, Ed448 and
-  ECDSA make, and negative cases. That reading the ECDSA private key accepts nothing but the
-  encoding of some key is read from its definition and tested, not proved.
+  ECDSA make, and negative cases.
 - **Not claimed**: constant time, and the erasure of secrets.
 
 ## How the proofs are put together
@@ -69,7 +69,7 @@ the contracts.
 | `assemble_public_key`, `assemble_signature`, `assemble_verdict`: the public key is vk ‖ Ed448's public key of the private key's last 57 octets; the outcome and signature are `specs.signed 4741 ok mldsaSig (Ed448's signature of M' with an empty context)`: `MldsaFailed` if ML-DSA failed, else `TraditionalFailed` if Ed448 refused, each with 4741 zeros, else `Signed` with mldsaSig ‖ edSig; the verdict is ML-DSA's and Ed448's | **Proved**, with rattle-ed448's specification of its code (the `value` clauses) and with its twin of RFC 8032 (the `affine` clauses, from rattle-ed448's `affine` clauses); the `twin` clauses, the `affine` ones with the premise `EdwardsLaws`, are kept as they were, and hold since rattle-ed448 proves it (`edwards-laws`) | `composite_mldsa/src/mldsa87_ed448.rt` |
 | `public_key`, `sign` and `verify`: the same, for some ML-DSA outputs of the right lengths (an existential), with `ContextTooLong` and 4741 zeros, or false, for a context longer than 255 octets. They do not say that the existential values are ML-DSA's, nor that a valid signature verifies | **Proved**, the `value` and `affine` clauses (and the `twin` clauses, as above) | the same |
 | ECDSA's private key: `ecdsa_p384::encode(d)` is `specs.ec_private_key d`, `30 3E 02 01 01 04 30 ‖ d ‖ A0 07 06 05 2B 81 04 00 22`, and reading it back gives d (`ec_private_key_d (ec_private_key d) ≡ some d`); `ecdsa_p384::scalar(k)` is `specs.ec_private_key_d k`: d, the 48 octets after the first 7, exactly when the 16 others are those, else none | **Proved** | `composite_mldsa/src/ecdsa_p384.rt`, `composite_mldsa/specs/Lib.antt` |
-| So `scalar` accepts only `encode`'s outputs: a 64-octet k with those 16 octets is `ec_private_key (take 48 (drop 7 k))` | **Read** from the definition, and tested (each of the 16 octets changed), not proved | the same |
+| If `scalar(k)` succeeds and returns d in its output buffer, the entire 64-octet k equals `ec_private_key d`. The same holds for `ec_private_key_d k ≡ some d` when `length k ≡ 64` | **Proved** | `scalar`'s `canonical` clause in `composite_mldsa/src/ecdsa_p384.rt`, and `ec_private_key-of-ok` and `ec_private_key_d-some` in `composite_mldsa/proofs/Encoding.antt` |
 | The ECDSA algorithms' `assemble_*` functions and entry points: the public key is vk ‖ ECDSA's public key of d, or false and zeros if tradSK is refused; the outcome, buffer and length are `specs.signed_der n ok mldsaSig (the DER of ECDSA's signature of M' with SHA-384, none if tradSK is refused or ECDSA fails)`: mldsaSig ‖ DER ‖ zeros and its length on `Signed`, else zeros and 0; the verdict is false for a signature whose length is outside [3317, 3413] or [4635, 4731], else ML-DSA's and the strict DER verification of the rest; all with ML-DSA's outputs existential in the entry points, as for Ed448 | **Proved**, with rattle-p384's specification of its code (the `value` clauses) and with its P-384 and ECDSA twin (the `affine` clauses, from rattle-p384's `affine` clauses); the `twin` clauses, the `affine` ones with the premise `RcbLaws`, are kept as they were, and hold since rattle-p384 proves it (`rcb-laws`) | `composite_mldsa/src/mldsa65_ecdsa_p384.rt`, `mldsa87_ecdsa_p384.rt`, `ecdsa_p384.rt` |
 | `EdwardsLaws` and `RcbLaws`, the `twin` clauses' premises and the step from the `value` clauses to the `affine` ones; `GroupLaws`, and p and n prime, on which reading rattle-p384's twin as the standards (its window as SEC 1's kP, its inversions) rests | **Proved** in the components, at the commits used here: `edwards-laws` (rattle-ed448 `b549616`, `ed448/lemmas/Laws.antt`); `rcb-laws`, `group-laws`, `p-prime`, `n-prime` (rattle-p384 `32cf158`, `p384/lemmas/Laws.antt`, `Assoc.antt`, `p384spec/lemmas/Primality.antt`). Left open there, and not used here: the order 4L of Ed448's curve group, which relates RFC 8032 §5.2.7's verification equation, the one that rattle-ed448's twin follows, to its Appendix A's | rattle-ed448, rattle-p384 (their `docs/CLAIMS.md`) |
 | All of `composite_mldsa` is `#[total]` but the algorithms' `public_key`, `sign` and `verify`, which are `#[partial]` and `#[never_panics]` as rattle-mldsa's are: no panic, every index in bounds, no overflow | **Proved** | `composite_mldsa/` |

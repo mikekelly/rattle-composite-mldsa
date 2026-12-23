@@ -36,7 +36,8 @@ pub fn encode(d: &[u8; 48], out: &mut [u8; 64])
 
 /// d, from an ECPrivateKey: true, with its 48 octets in `d`, exactly when `key` has the 16
 /// octets that the encoding of every d has; otherwise false, with 48 zeros. Since `key` has
-/// 64 octets, that is when it is `encode`'s output for some d.
+/// 64 octets, that is when it is `encode`'s output for some d: when it returns true, `key` is
+/// the encoding of the d it gives (`canonical`).
 pub fn scalar(key: &[u8; 64], d: &mut [u8; 48]) -> bool
     ensures {
         elim (specs.ec_private_key_d key.now) [
@@ -44,6 +45,7 @@ pub fn scalar(key: &[u8; 64], d: &mut [u8; 48]) -> bool
         | some v ↦ (result ≡ true) × (d.new ≡ v)
         ]
     }
+    ensures canonical { result ≡ true → key.now ≡ specs.ec_private_key d.new }
 {
     let ok = (key[0] == 48u8) & (key[1] == 62u8) & (key[2] == 2u8) & (key[3] == 1u8)
         & (key[4] == 1u8) & (key[5] == 4u8) & (key[6] == 48u8)

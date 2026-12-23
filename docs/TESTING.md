@@ -21,7 +21,7 @@ All run on the verified driver, and all pass.
   the driver's ECDSA halves, from RFC 6979, are the same for both values of rnd. The reader
   checks that the file has the 21 cases, the message and the context that the appendix
   describes, one case for each algorithm, and their lengths.
-- `tests/openssl.py`, 1,082 checks with 10 rounds (4,722 with 50): the composites assembled from
+- `tests/openssl.py`, 1,094 checks with 10 rounds (4,734 with 50): the composites assembled from
   OpenSSL 3.5.5's components, with M' by Python's hashlib.
   - id-MLDSA87-Ed448-SHAKE256, 25 checks a round and 32 more: ML-DSA-87 (key from the seed,
     signing M' with the Label as its context, rnd by `hextest-entropy` or `deterministic:1`)
@@ -36,7 +36,7 @@ All run on the verified driver, and all pass.
     verification, also for a composite over the M' whose length octet would wrap to 0. Then
     contexts of 0, 1, 254 and 255 octets, each over the empty message and another, each with
     rnd zero and random: the driver's signature equals OpenSSL's, byte for byte, and verifies.
-  - Each ECDSA algorithm, 33 checks a round and 70 more: ML-DSA-65 or ML-DSA-87 as above, and
+  - Each ECDSA algorithm, 33 checks a round and 76 more: ML-DSA-65 or ML-DSA-87 as above, and
     ECDSA with SHA-384 from the ECPrivateKey, deterministic (`nonce-type:1`, RFC 6979). In each
     round, on a random seed, d, message and context: `privatekey` gives seed ‖ ECPrivateKey(d);
     the driver's public key and signature equal OpenSSL's, byte for byte; OpenSSL verifies each
@@ -49,9 +49,11 @@ All run on the verified driver, and all pass.
     SEQUENCE and 03 (BIT STRING) for r), and
     composites with a wrong Label or prefix, the length octet left out, PH = SHA-384, ML-DSA
     without the Label, or ECDSA with SHA-512; and the 256-octet context as above. Then the
-    boundary contexts as above (32), and 38 checks on private keys: each of the 16 octets
-    around d changed, d = 0 and d = n are refused by `public_key` (`invalid-private-key`) and
-    by `sign` (`traditional-failed`), and d = n − 1 gives OpenSSL's public key and signature.
+    boundary contexts as above (32), and 44 checks on private keys. Changing any one of the
+    16 octets around d causes `public_key` to report `invalid-private-key` and `sign` to report
+    `traditional-failed`. The writer encodes d = 0, 1, n − 1 and n in exactly 48 octets.
+    For 0 and n, `public_key` and `sign` refuse the key. For 1 and n − 1, their results
+    match OpenSSL's public key and signature.
 - `tests/protocol.py`: for the three algorithms, 249 distinct malformed requests (an empty field
   among them: no bytes are `-`) each stop the driver with exit status 2 after it has answered
   the request before; a line that is not UTF-8 stops it with status 1; 39 well-formed edge
@@ -65,7 +67,8 @@ refuses a number of rounds below 1.
 ## Planted bugs
 
 Each is an exact patch in `tests/mutations.py`, applied to the working tree
-and reverted; its docstring gives the procedure. The tests ran on a build without proofs (a
+and reverted. Its docstring gives the procedure. For bugs 1–13, the original runtime
+measurements used the earlier 1,082-check OpenSSL suite on a build without proofs (a
 temporary, uncommitted `proved = False`), the OpenSSL test with 10 rounds and seed 1, with
 rattle-p384 at `6e2e408`, whose code and contracts `17df049` keeps unchanged. Where an
 ECDSA round's signature differs from OpenSSL's, the round stops, so fewer checks run, and the
@@ -86,3 +89,17 @@ count check fails too.
 | 11. ECDSA given M' without its Prefix | **Fails**: `ecdsa_p384::sign`'s contract and its `twin` clause, and `split_at`'s `requires` | 8 fail | 55 fail; 482 run |
 | 12. ML-DSA-65's composite always 104 octets after ML-DSA's signature, whatever the DER's length | **Fails**: `assemble_signature`'s contract, and its `twin` clause | 2 fail | 26 fail; 842 run |
 | 13. ML-DSA-65's `verify` without its check that the signature's length is in [3317, 3413] | **Fails**: `mldsa_signature`'s `requires`, and `verify`'s contract and its `twin` clause | all pass | all pass: the verdicts do not change, since rattle-p384's strict decoder refuses those lengths too; only the proof sees that M' is built first |
+
+### Bug 14. The reader and its specification both omit the last octet
+
+On 23 December 2026, at the Git pins in [REPRODUCING.md](REPRODUCING.md), bug 14
+removed the check of octet 63 from both `ecdsa_p384::scalar` and `ec_private_key_ok`,
+leaving the writer unchanged. Unlike bug 10, the reader and its specification still agree.
+`bazel build //composite_mldsa //cli:compositecli` failed in two places.
+
+- In `composite_mldsa/proofs/Encoding.antt`, `ec_private_key-of-ok` could no longer
+  establish that the last octet of the tail is 34 (`grind_qf`).
+- In `ecdsa_p384::scalar`, `returns-clause-canonical` could no longer establish that
+  encoding the returned d reproduces the input.
+
+This was a proof check only. Bug 10 records the runtime results for the same code change.

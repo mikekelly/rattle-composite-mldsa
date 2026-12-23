@@ -1,14 +1,16 @@
 """The planted bugs of docs/TESTING.md, as exact patches: applies bug N to the working tree.
 
-    python3 -I tests/mutations.py N      # then build and test; restore with
-    git checkout -- composite_mldsa cli
+    # Start with a clean tree.
+    python3 -I tests/mutations.py N
+    bazel build //composite_mldsa //cli:compositecli
+    git restore -- composite_mldsa cli
 
-Each replacement must match exactly once, or nothing is written. To measure a bug as
-docs/TESTING.md does: apply it, run `bazel build //composite_mldsa //cli:compositecli` (the proofs: it should
-fail, but for bug 6), then, for the tests, add `proved = False,` to the `rattle_library` in
-composite_mldsa/BUILD.bazel and to the `rattle_binary` in cli/BUILD.bazel (a build without
-proofs, never committed), build //cli:compositecli, and run tests/vectors.py and
-tests/openssl.py with 10 rounds and seed 1 on it.
+Each replacement must match exactly once, or nothing is written. The proof should fail
+except for bug 6. Bug 14 changes the same code as bug 10 and also changes the reader's
+specification. It tests only the canonical encoding proof.
+
+The original runtime measurements for bugs 1–13 used the earlier test suite and
+temporary builds without proofs. See docs/TESTING.md and this script at e268538.
 """
 
 import pathlib
@@ -19,6 +21,7 @@ ALG = "composite_mldsa/src/mldsa87_ed448.rt"
 COMBINER = "composite_mldsa/src/combiner.rt"
 CLI = "cli/src/main.rt"
 EC = "composite_mldsa/src/ecdsa_p384.rt"
+SPEC = "composite_mldsa/specs/Lib.antt"
 P65 = "composite_mldsa/src/mldsa65_ecdsa_p384.rt"
 
 BUGS = {
@@ -58,6 +61,9 @@ BUGS = {
          [(P65, "    *signature_length = 3309 + der_length;", "    *signature_length = 3309 + 104;")]),
     13: ("ML-DSA-65's `verify` without its check that the signature's length is in [3317, 3413]",
          [(P65, "    if signature.len() < 3317 || signature.len() > 3413 {\n        return false;\n    }\n", "")]),
+    14: ("The ECPrivateKey's last octet omitted from both scalar and ec_private_key_ok",
+         [(EC, "        & (key[63] == 34u8);", ";"),
+          (SPEC, "  && eqb (get_or k 63 0) 34\n", "")]),
 }
 
 

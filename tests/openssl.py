@@ -56,12 +56,13 @@ message, a context and rnd as above, and checks (33 checks):
 - it accepts the composite with (r, n − s) for ECDSA's (r, s): ECDSA's own malleability, which
   RFC 10073 §9.2.2 says passes through to the composite;
 - a context of 256 octets as for Ed448.
-Then, once per algorithm, 32 checks at the boundary contexts as above, and 38 on private keys:
+Then, once per algorithm, 32 checks at the boundary contexts as above, and 44 on private keys:
 each of the 16 octets that surround d in the ECPrivateKey changed (the driver's public key
 `invalid-private-key`, its signing `traditional-failed`), d = 0 and d = n refused the same way,
-and d = n − 1 giving OpenSSL's public key and signature.
+d = 1 and d = n − 1 giving OpenSSL's public key and signature, and all four boundary values
+encoded as exactly 48 octets between the fixed head and tail.
 
-The run fails unless it made 25 × ROUNDS + 32 checks for Ed448 and 33 × ROUNDS + 70 for each
+The run fails unless it made 25 × ROUNDS + 32 checks for Ed448 and 33 × ROUNDS + 76 for each
 ECDSA-P384 algorithm.
 """
 
@@ -136,7 +137,7 @@ def flip(data, start, end, rng):
 
 BOUNDARY_CONTEXTS = (0, 1, 254, 255)
 CHECKS_PER_ROUND, BOUNDARY_CHECKS = 25, 32
-EC_CHECKS_PER_ROUND, EC_KEY_CHECKS = 33, 38
+EC_CHECKS_PER_ROUND, EC_KEY_CHECKS = 33, 44
 
 
 class EcKeys:
@@ -313,7 +314,7 @@ def ecdsa_boundary(binary, alg, directory, rng, checks):
 
 
 def ecdsa_private_keys(binary, alg, directory, rng, checks):
-    """38 checks: tradSK must be the ECPrivateKey of a d in [1, n − 1]."""
+    """44 checks of the encoding and the separate range check when a key is used."""
     seed, d, rnd = rng.randbytes(32), random_d(rng), rng.randbytes(32)
     good = seed + ec_private_key(d)
     bad = []
@@ -321,21 +322,33 @@ def ecdsa_private_keys(binary, alg, directory, rng, checks):
         key = bytearray(good)
         key[32 + i] ^= 0x01
         bad.append((f"octet {i} of the ECPrivateKey changed", bytes(key)))
-    bad += [("d = 0", seed + ec_private_key(bytes(48))), ("d = n", seed + ec_private_key(P384_N.to_bytes(48, "big")))]
     requests = []
     for _, key in bad:
         requests += [alg.public(key), alg.sign(key, rnd, b"m", b"")]
-    top = (P384_N - 1).to_bytes(48, "big")
-    keys = EcKeys(directory, f"{alg.name}-top", alg, seed, top)
-    mprime = alg.representative(b"m", b"")
-    expected = keys.mldsa_sign(mprime, rnd) + keys.ecdsa_sign(mprime)
-    requests += [alg.public(seed + ec_private_key(top)), alg.sign(seed + ec_private_key(top), rnd, b"m", b"")]
     out = driver.answers(binary, requests)
     for i, (what, _) in enumerate(bad):
         checks.expect(f"{alg.name}: {what}: the public key", out[2 * i], "invalid-private-key")
         checks.expect(f"{alg.name}: {what}: signing", out[2 * i + 1], "traditional-failed")
-    checks.expect(f"{alg.name}: d = n - 1: the public key is OpenSSL's components'", out[-2], keys.public.hex())
-    checks.expect(f"{alg.name}: d = n - 1: the signature is OpenSSL's components'", out[-1], expected.hex())
+
+    # The encoder preserves all 48 octets, even for an out-of-range d. In particular
+    # the 47 leading zeros of d = 1 must survive encoding and reading.
+    mprime = alg.representative(b"m", b"")
+    for label, value in (("0", 0), ("1", 1), ("n - 1", P384_N - 1), ("n", P384_N)):
+        d = value.to_bytes(48, "big")
+        what = f"{alg.name}: d = {label}"
+        sk = seed + ec_private_key(d)
+        encoded, pk, sig = driver.answers(binary, [
+            alg.privatekey(seed, d), alg.public(sk), alg.sign(sk, rnd, b"m", b"")
+        ])
+        checks.expect(f"{what}: the private key encoding", encoded, sk.hex())
+        if value in (0, P384_N):
+            checks.expect(f"{what}: the public key", pk, "invalid-private-key")
+            checks.expect(f"{what}: signing", sig, "traditional-failed")
+            continue
+        keys = EcKeys(directory, f"{alg.name}-boundary", alg, seed, d)
+        expected = keys.mldsa_sign(mprime, rnd) + keys.ecdsa_sign(mprime)
+        checks.expect(f"{what}: the public key is OpenSSL's components'", pk, keys.public.hex())
+        checks.expect(f"{what}: the signature is OpenSSL's components'", sig, expected.hex())
 
 
 def boundary(binary, directory, rng, checks):

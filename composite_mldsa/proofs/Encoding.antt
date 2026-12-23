@@ -1,0 +1,68 @@
+-- RFC 5915's ECPrivateKey for P-384, as specs/Lib.antt writes it: 64 octets with the 16 octets
+-- that every encoding has around d (`ec_private_key_ok`) are the encoding `ec_private_key d` of
+-- their 48 octets after the first 7. So `ec_private_key_d` gives d only for d's encoding, and,
+-- with `encode`'s `parses` clause, reading and writing are inverse. These lemmas cite no goal.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from native.Bool use eqb
+from native.List use drop, get_or, get_or-drop, length, length-drop, take, take-append-drop
+from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+from Rattle.composite_mldsa.specs use ec_private_key, ec_private_key_d, ec_private_key_ok, ec_private_key_tail
+
+-- Nine octets, each the tail's, are the tail.
+pub tail-of : (t : List ℕ) → length t ≡ 9
+  → get_or t 0 0 ≡ 160 → get_or t 1 0 ≡ 7 → get_or t 2 0 ≡ 6 → get_or t 3 0 ≡ 5 → get_or t 4 0 ≡ 43
+  → get_or t 5 0 ≡ 129 → get_or t 6 0 ≡ 4 → get_or t 7 0 ≡ 0 → get_or t 8 0 ≡ 34
+  → t ≡ ec_private_key_tail
+tail-of [] l = absurd omega
+tail-of (b0 ∷ []) l = absurd omega
+tail-of (b0 ∷ b1 ∷ []) l = absurd omega
+tail-of (b0 ∷ b1 ∷ b2 ∷ []) l = absurd omega
+tail-of (b0 ∷ b1 ∷ b2 ∷ b3 ∷ []) l = absurd omega
+tail-of (b0 ∷ b1 ∷ b2 ∷ b3 ∷ b4 ∷ []) l = absurd omega
+tail-of (b0 ∷ b1 ∷ b2 ∷ b3 ∷ b4 ∷ b5 ∷ []) l = absurd omega
+tail-of (b0 ∷ b1 ∷ b2 ∷ b3 ∷ b4 ∷ b5 ∷ b6 ∷ []) l = absurd omega
+tail-of (b0 ∷ b1 ∷ b2 ∷ b3 ∷ b4 ∷ b5 ∷ b6 ∷ b7 ∷ []) l = absurd omega
+tail-of (b0 ∷ b1 ∷ b2 ∷ b3 ∷ b4 ∷ b5 ∷ b6 ∷ b7 ∷ b8 ∷ []) _ =
+  λ e0 e1 e2 e3 e4 e5 e6 e7 e8. cc (e0, e1, e2, e3, e4, e5, e6, e7, e8)
+tail-of (b0 ∷ b1 ∷ b2 ∷ b3 ∷ b4 ∷ b5 ∷ b6 ∷ b7 ∷ b8 ∷ b9 ∷ r) l = absurd omega
+
+-- 64 octets that pass the check are the encoding of their 48 octets after the first 7.
+pub ec_private_key-of-ok : (k : List ℕ) → length k ≡ 64 → ec_private_key_ok k ≡ true
+  → k ≡ ec_private_key (take 48 (drop 7 k))
+ec_private_key-of-ok [] l _ = absurd omega
+ec_private_key-of-ok (a0 ∷ []) l _ = absurd omega
+ec_private_key-of-ok (a0 ∷ a1 ∷ []) l _ = absurd omega
+ec_private_key-of-ok (a0 ∷ a1 ∷ a2 ∷ []) l _ = absurd omega
+ec_private_key-of-ok (a0 ∷ a1 ∷ a2 ∷ a3 ∷ []) l _ = absurd omega
+ec_private_key-of-ok (a0 ∷ a1 ∷ a2 ∷ a3 ∷ a4 ∷ []) l _ = absurd omega
+ec_private_key-of-ok (a0 ∷ a1 ∷ a2 ∷ a3 ∷ a4 ∷ a5 ∷ []) l _ = absurd omega
+ec_private_key-of-ok (a0 ∷ a1 ∷ a2 ∷ a3 ∷ a4 ∷ a5 ∷ a6 ∷ rest) len ok =
+  let f : (a0 ≡ 48) × (a1 ≡ 62) × (a2 ≡ 2) × (a3 ≡ 1) × (a4 ≡ 1) × (a5 ≡ 4) × (a6 ≡ 48)
+        × (get_or rest 48 0 ≡ 160) × (get_or rest 49 0 ≡ 7) × (get_or rest 50 0 ≡ 6)
+        × (get_or rest 51 0 ≡ 5) × (get_or rest 52 0 ≡ 43) × (get_or rest 53 0 ≡ 129)
+        × (get_or rest 54 0 ≡ 4) × (get_or rest 55 0 ≡ 0) × (get_or rest 56 0 ≡ 34) = grind_qf in
+  let lr : length rest ≡ 57 = omega in
+  let ld : length (drop 48 rest) ≡ 9 = length-drop 48 rest ∙ ap (λ n. n - 48) lr in
+  let tl : drop 48 rest ≡ ec_private_key_tail =
+    tail-of (drop 48 rest) ld
+      (get_or-drop 48 rest 0 0 ∙ f.7) (get_or-drop 48 rest 1 0 ∙ f.8) (get_or-drop 48 rest 2 0 ∙ f.9)
+      (get_or-drop 48 rest 3 0 ∙ f.10) (get_or-drop 48 rest 4 0 ∙ f.11) (get_or-drop 48 rest 5 0 ∙ f.12)
+      (get_or-drop 48 rest 6 0 ∙ f.13) (get_or-drop 48 rest 7 0 ∙ f.14) (get_or-drop 48 rest 8 0 ∙ f.15) in
+  let whole : rest ≡ take 48 rest ++ ec_private_key_tail =
+    sym (take-append-drop 48 rest) ∙ ap (λ t. take 48 rest ++ t) tl in
+  cc (f.0, f.1, f.2, f.3, f.4, f.5, f.6, whole)
+
+-- So `ec_private_key_d` gives d only for d's encoding: for 64 octets k, ec_private_key_d k ≡ some d
+-- implies k ≡ ec_private_key d (and `encode`'s `parses` clause is the converse, for 48 octets d).
+pub ec_private_key_d-some : (k d : List ℕ) → length k ≡ 64 → ec_private_key_d k ≡ some d → k ≡ ec_private_key d
+ec_private_key_d-some k d len h = go (ec_private_key_ok k) refl h
+  where
+    go : (b : Bool) → ec_private_key_ok k ≡ b → cond b (some (take 48 (drop 7 k))) none ≡ some d → k ≡ ec_private_key d
+    go true e h' =
+      let same : take 48 (drop 7 k) ≡ d = cc h' in
+      ec_private_key-of-ok k len e ∙ ap ec_private_key same
+    go false e h' = grind_qf only (h')

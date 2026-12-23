@@ -245,14 +245,24 @@ seed ‖ it (proved), and `ecdsa_p384::encode`'s contract also states the round 
 
 Reading tradSK is strict: `ecdsa_p384::scalar`'s contract is `specs.ec_private_key_d`, which
 gives d, the 48 octets after the first 7, exactly when all 16 other octets are those above
-(`specs.ec_private_key_ok`), and none otherwise. Since tradSK is 64 octets by its type, that is
-when it is `ec_private_key d` for some d: we read this from the definition, and test it (each
-of the 16 octets changed is refused), but do not prove it as a theorem. Every other encoding
-is refused, among them an ECPrivateKey with the publicKey field, without the parameters, or
-with long-form lengths, which cannot have 64 octets, or which the driver cannot pass. A d of 0
-or not below n is refused by rattle-p384. A refused tradSK makes `public_key` false with a
-zero public key, and `sign` `TraditionalFailed`: §4's introduction assumes that the components
-catch malformed material, and we treat a key that cannot be read like one that ECDSA refuses.
+(`specs.ec_private_key_ok`), and none otherwise. The `canonical` clause proves the converse of
+`encode`'s `parses` clause. On success the entire input is `ec_private_key d` for the d that
+`scalar` wrote. This holds for any 48 octets d.
+
+[Encoding.antt](../composite_mldsa/proofs/Encoding.antt) proves the same property of the
+specification independently. For a list k of length 64, `ec_private_key-of-ok` matches the
+first 7 octets against the head, splits the remaining 57 after 48, and uses `tail-of` to
+identify the last 9 with the fixed tail. Rejoining gives `k ≡ ec_private_key (take 48 (drop 7 k))`.
+Then `ec_private_key_d-some` shows that returning `some d` implies `k ≡ ec_private_key d`.
+[Planted bug 14](TESTING.md#planted-bugs) checks this even when the code and the reader's
+specification agree on the same omission.
+
+The 64-octet type and these checks exclude the publicKey field, omitted parameters and
+long-form lengths. When a key is used, rattle-p384 checks that d lies in [1, n − 1].
+If tradSK is refused, `public_key` returns false with a zero public key. For a context of at
+most 255 octets, `sign` then returns `TraditionalFailed` if ML-DSA signed or `MldsaFailed` if
+it failed. As §4 assumes that components catch malformed material, we treat a key that cannot
+be read like one that ECDSA refuses.
 
 That policy is deliberately narrower than both RFCs allow a receiver. RFC 10073 §10.6
 encourages implementations to be lenient when parsing the traditional component's key
